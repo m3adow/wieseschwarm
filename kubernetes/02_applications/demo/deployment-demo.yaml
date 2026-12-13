@@ -137,7 +137,7 @@ spec:
               cpu: 200m
               memory: 128Mi
         - name: metrics
-          image: nginx/nginx-prometheus-exporter:1.5.3
+          image: nginx/nginx-prometheus-exporter:1.5.4
           securityContext:
             readOnlyRootFilesystem: true
           args:
