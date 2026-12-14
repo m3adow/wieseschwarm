@@ -99,8 +99,7 @@ upgrades") into a scratch file: pods and their nodes, as they are before the rol
 
 Give the user a short summary: versions, findings of steps 2 and 3, pre-flight result, and the
 pods that will be replaced (by you or by the healer), each of which is down for as long as its
-restart takes. Wait for an explicit
-go. The user merges the PR and says so.
+restart takes. Wait for an explicit go. The user merges the PR and says so.
 
 ### 6. Rollout
 
@@ -119,8 +118,9 @@ A rollout that stalls goes to step 9.
 
 Only after the rollout is complete on all three nodes: run the listing command again. Leave the
 pods of namespaces that opted in to the healer (`kubectl get ns -l rclone.wieseschwarm/heal=true`)
-alone: the healer deletes them itself within a pass or two of the rollout's end (runbook,
-"Healer"), and a second deletion would only restart the fresh replacement. Delete every other pod
+alone: the healer deletes them itself within about three minutes of the rollout's end (it pauses
+while any driver pod is unavailable; runbook, "Healer"), and a second deletion would only restart
+the fresh replacement. Delete every other pod
 the listing shows, then wait until each replacement is Ready. The fresh listing also catches a
 consumer that was replaced since step 4; the saved list is kept for the node comparison in step 8.
 All at once is fine; short interruptions are accepted here.

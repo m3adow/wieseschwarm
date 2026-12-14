@@ -18,7 +18,9 @@ API_ERRORS = (OSError, ValueError, http.client.HTTPException)
 def decide(daemonset, driver_pods, pvcs, pods, now):
     status = daemonset["status"]
     want = status["desiredNumberScheduled"]
-    if status.get("updatedNumberScheduled", 0) < want or status.get("numberAvailable", 0) < want:
+    if (status.get("observedGeneration", 0) < daemonset["metadata"]["generation"]
+            or status.get("updatedNumberScheduled", 0) < want
+            or status.get("numberAvailable", 0) < want):
         return []
 
     ds_uid = daemonset["metadata"]["uid"]
@@ -45,21 +47,32 @@ def decide(daemonset, driver_pods, pvcs, pods, now):
         if meta.get("deletionTimestamp") or controller not in ("ReplicaSet", "StatefulSet") or not d:
             continue
         d_time = datetime.fromisoformat(d)
+        if d_time > now:
+            continue
         volumes = {
             v["name"] for v in spec.get("volumes", [])
             if v.get("persistentVolumeClaim", {}).get("claimName") in rclone_claims
         }
-        states = {c["name"]: c.get("state", {}) for c in status.get("containerStatuses", [])}
+        statuses = {c["name"]: c for c in status.get("containerStatuses", [])}
         pod_start = status.get("startTime")
+        may_be_blocked = (
+            status.get("phase") in ("Pending", "Running")
+            and not any("running" in c.get("state", {}) for c in status.get("initContainerStatuses", []))
+            and pod_start and datetime.fromisoformat(pod_start) < d_time
+            and (now - d_time).total_seconds() > 120
+        )
         for c in spec["containers"]:
             if not volumes & {m["name"] for m in c.get("volumeMounts", [])}:
                 continue
-            started = states.get(c["name"], {}).get("running", {}).get("startedAt")
+            cs = statuses.get(c["name"], {})
+            started = cs.get("state", {}).get("running", {}).get("startedAt")
             if started and datetime.fromisoformat(started) < d_time:
                 selected.append((pod, f"{c['name']} started {started} before driver {d}"))
                 break
-            if (not started and pod_start and datetime.fromisoformat(pod_start) < d_time
-                    and (now - d_time).total_seconds() > 120):
+            # A run after D had a live mount: a dead one fails at start (startedAt 1970).
+            last = cs.get("lastState", {}).get("terminated", {}).get("startedAt")
+            if (not started and may_be_blocked
+                    and not (last and datetime.fromisoformat(last) > d_time)):
                 why = f"{c['name']} not running, pod started {pod_start} before driver {d}"
                 selected.append((pod, why))
                 break
@@ -71,8 +84,9 @@ def self_test():
     late = datetime.fromisoformat("2026-01-01T12:03:00Z")
     early = datetime.fromisoformat("2026-01-01T12:00:30Z")
     ds = {
-        "metadata": {"uid": "ds"},
-        "status": {"desiredNumberScheduled": 2, "updatedNumberScheduled": 2, "numberAvailable": 2},
+        "metadata": {"uid": "ds", "generation": 3},
+        "status": {"observedGeneration": 3, "desiredNumberScheduled": 2,
+                   "updatedNumberScheduled": 2, "numberAvailable": 2},
     }
 
     def driver(node, started, owner="ds", deleting=False):
@@ -87,7 +101,7 @@ def self_test():
         }
 
     def pod(name, started, start_time=before, claim="files", mounted=True, kind="ReplicaSet",
-            node="n1", deleting=False):
+            node="n1", deleting=False, phase="Running"):
         state = {"running": {"startedAt": started}} if started else {"waiting": {}}
         owners = [{"kind": kind, "uid": "x", "controller": True}] if kind else []
         meta = {"name": name, "uid": name, "ownerReferences": owners}
@@ -101,7 +115,11 @@ def self_test():
                 "volumes": [{"name": "v", "persistentVolumeClaim": {"claimName": claim}}],
                 "containers": [{"name": "app", "volumeMounts": mounts}],
             },
-            "status": {"startTime": start_time, "containerStatuses": [{"name": "app", "state": state}]},
+            "status": {
+                "phase": phase,
+                "startTime": start_time,
+                "containerStatuses": [{"name": "app", "state": state}],
+            },
         }
 
     pvcs = [
@@ -126,9 +144,35 @@ def self_test():
     assert picked([pod("a", before, node="n2"), pod("b", before, node="n3")]) == []
     assert picked([pod("a", before, kind=None), pod("b", before, kind="Job")]) == []
     assert picked([pod("a", before, deleting=True)]) == []
-    for field in ("updatedNumberScheduled", "numberAvailable"):
+    for field in ("updatedNumberScheduled", "numberAvailable", "observedGeneration"):
         rolling = {**ds, "status": {**ds["status"], field: 1}}
         assert picked([pod("a", before)], daemonset=rolling) == []
+    unobserved = {**ds, "status": {k: v for k, v in ds["status"].items() if k != "observedGeneration"}}
+    assert picked([pod("a", before)], daemonset=unobserved) == []
+    assert picked([pod("a", before)], now=datetime.fromisoformat("2026-01-01T11:59:00Z")) == []
+
+    initializing = pod("a", None, phase="Pending")
+    initializing["status"]["initContainerStatuses"] = [
+        {"name": "init", "state": {"running": {"startedAt": after}}}
+    ]
+    crashing = pod("a", None)
+    crashing["status"]["containerStatuses"][0]["lastState"] = {"terminated": {"startedAt": after}}
+    failed = pod("a", None, phase="Failed")
+    failed["status"]["containerStatuses"][0]["state"] = {"terminated": {"startedAt": before}}
+    for healthy in (initializing, crashing, failed):
+        assert picked([healthy]) == []
+    dead_mount = pod("a", None)
+    dead_mount["status"]["containerStatuses"][0]["lastState"] = {
+        "terminated": {"reason": "StartError", "startedAt": "1970-01-01T00:00:00Z"}
+    }
+    assert picked([dead_mount]) == ["a"]
+
+    two = pod("a", after)
+    two["spec"]["containers"].append({"name": "side", "volumeMounts": []})
+    two["status"]["containerStatuses"].append(
+        {"name": "side", "state": {"running": {"startedAt": before}}}
+    )
+    assert picked([two]) == []
     # The controller pod also has a container named rclone; only the DaemonSet's count.
     other = driver("n1", "2026-01-01T12:02:00Z", owner="rs")
     assert picked([pod("a", after)], driver_pods=[driver("n1", d), other]) == []

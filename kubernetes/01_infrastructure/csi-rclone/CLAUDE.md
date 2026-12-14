@@ -160,7 +160,10 @@ Upgrades therefore never merge unattended. Renovate opens the PR and leaves it; 
 `csi-rclone-upgrade` skill supervises the rest. The chart version is pinned exactly: an `x`
 range would let Argo CD upgrade the driver without any PR.
 
-Talos upgrades and node reboots restart driver and consumers together and need nothing extra.
+Talos upgrades and node reboots restart driver and consumers together. Usually the consumers come
+up after the driver and mount through it, which needs nothing extra. A consumer that still runs a
+container from before the driver's last start, or is stuck on a dead mount, does need replacing:
+the healer does that in opted-in namespaces and leaves pods that are merely slow to start alone.
 
 ## Healer
 
@@ -169,21 +172,28 @@ in. It is a short Python script, `config/healer.py`, shipped as the ConfigMap `c
 and run in the stock Python image; Reloader restarts it when the script changes.
 
 Every 30 seconds it reads the DaemonSet `csi-rclone-node`, the driver pods and the opted-in
-namespaces, then lists PVCs and pods in each of those namespaces. While the driver's rollout is
-incomplete (fewer updated or available driver pods than desired) it does nothing at all, so
-during an upgrade it waits for the last node. Then, with D the start of the `rclone` container of
-the driver pod on a consumer's node, it deletes each pod that:
+namespaces, then lists PVCs and pods in each of those namespaces. It does nothing at all while
+any driver pod is unavailable, a driver pod is not yet updated, or the DaemonSet controller has
+not yet observed the latest spec: not only during an upgrade, which it waits out to the last
+node, but whenever a driver pod on any node is down. Then, with D the start of the `rclone`
+container of the driver pod on a consumer's node, it deletes each pod that:
 
 - mounts a PVC of class `rclone`, is owned by a ReplicaSet or StatefulSet, is not being deleted,
-  and runs on a node whose driver container is running; and
-- has a container that mounts that volume and is either running since before D, or not running
-  while the pod started before D and D is more than two minutes ago.
+  and runs on a node whose driver container is running and started in the past; and
+- has a container that mounts that volume and either has been running since before D, or is
+  not running while all of these hold: the pod is `Pending` or `Running` and none of its init
+  containers is running, the pod started before D, D is more than two minutes ago, and the
+  container's previous run, if any, did not start after D.
 
-The owner recreates the pod, and the new pod mounts through the new driver. After a node reboot
-the consumers start after the driver, so nothing is deleted. A pod created after D is never
-touched. Only pods of the DaemonSet count as drivers: the controller pod has an `rclone`
-container too. Each deletion carries the pod's uid as a precondition, so a pod that was replaced
-in the meantime is not hit.
+The last condition separates a dead mount from an unrelated crash loop. On a dead mount the
+container cannot even be created: its previous run shows `StartError` and the start time
+`1970-01-01T00:00:00Z`. A run that started after D had a working mount. The owner recreates the
+pod, and the new pod mounts through the new driver. After a node reboot it therefore deletes only pods that still
+run a container from before the driver's start, or whose container is blocked by a dead mount;
+pods that are merely slow to start (an init container still running, a crash loop of their own)
+are left alone. A pod created after D is never touched. Only pods of the DaemonSet count as
+drivers: the controller pod has an `rclone` container too. Each deletion carries the pod's uid
+as a precondition, so a pod that was replaced in the meantime is not hit.
 
 **Opt-in**, both in the consumer's namespace: the label `rclone.wieseschwarm/heal: "true"` on the
 namespace, and this RoleBinding.

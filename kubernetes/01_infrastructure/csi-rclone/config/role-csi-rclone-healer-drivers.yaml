@@ -10,4 +10,5 @@ rules:
     verbs: [list]
   - apiGroups: [apps]
     resources: [daemonsets]
+    resourceNames: [csi-rclone-node]
     verbs: [get]
