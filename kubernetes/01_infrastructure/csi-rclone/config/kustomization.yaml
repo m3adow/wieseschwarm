@@ -3,7 +3,25 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
+  - clusterrole-csi-rclone-healer.yaml
+  - clusterrole-csi-rclone-healer-namespaces.yaml
+  - clusterrolebinding-csi-rclone-healer-namespaces.yaml
+  - deployment-csi-rclone-healer.yaml
+  - role-csi-rclone-healer-drivers.yaml
+  - rolebinding-csi-rclone-healer-drivers.yaml
+  - serviceaccount-csi-rclone-healer.yaml
   - servicemonitor-csi-rclone.yaml
   - storageclass-rclone.yaml
+  - validatingadmissionpolicy-csi-rclone-healer-labeled-pods.yaml
   - validatingadmissionpolicy-rclone-pvc-no-k8up.yaml
+  - validatingadmissionpolicybinding-csi-rclone-healer-labeled-pods.yaml
   - validatingadmissionpolicybinding-rclone-pvc-no-k8up.yaml
+
+# Fixed name, so the Deployment's Reloader annotation can name it.
+configMapGenerator:
+  - name: csi-rclone-healer
+    namespace: csi-rclone
+    files:
+      - healer.py
+    options:
+      disableNameSuffixHash: true
