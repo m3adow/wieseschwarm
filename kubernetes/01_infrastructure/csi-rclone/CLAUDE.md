@@ -140,9 +140,11 @@ while Kubernetes still shows its pod Running and Ready with no restart. Nothing 
 a restart of the consumer's container does not remount (**measured:** the kubelet could not even
 create the new container). Only a new consumer pod does.
 
-After any restart of a driver pod, delete the consumer pods on that node, then check that each
-replacement runs on the same node as before. One that moved may have left an upload behind; see
-"Write cache". This lists the consumer pods:
+After any restart of a driver pod, the consumer pods on that node must be replaced. In namespaces
+that opted in, the healer (next section) deletes them once the driver's rollout is complete;
+delete the others by hand. Either way, check that each replacement runs on the same node as
+before. One that moved may have left an upload behind; see "Write cache". This lists the consumer
+pods:
 
 ```bash
 pvcs=$(kubectl get pvc -A -o json | jq -c '[.items[]
@@ -159,6 +161,86 @@ Upgrades therefore never merge unattended. Renovate opens the PR and leaves it; 
 range would let Argo CD upgrade the driver without any PR.
 
 Talos upgrades and node reboots restart driver and consumers together and need nothing extra.
+
+## Healer
+
+The Deployment `csi-rclone-healer` replaces consumer pods on dead mounts in namespaces that opted
+in. It is a short Python script, `config/healer.py`, shipped as the ConfigMap `csi-rclone-healer`
+and run in the stock Python image; Reloader restarts it when the script changes.
+
+Every 30 seconds it reads the DaemonSet `csi-rclone-node`, the driver pods and the opted-in
+namespaces, then lists PVCs and pods in each of those namespaces. While the driver's rollout is
+incomplete (fewer updated or available driver pods than desired) it does nothing at all, so
+during an upgrade it waits for the last node. Then, with D the start of the `rclone` container of
+the driver pod on a consumer's node, it deletes each pod that:
+
+- mounts a PVC of class `rclone`, is owned by a ReplicaSet or StatefulSet, is not being deleted,
+  and runs on a node whose driver container is running; and
+- has a container that mounts that volume and is either running since before D, or not running
+  while the pod started before D and D is more than two minutes ago.
+
+The owner recreates the pod, and the new pod mounts through the new driver. After a node reboot
+the consumers start after the driver, so nothing is deleted. A pod created after D is never
+touched. Only pods of the DaemonSet count as drivers: the controller pod has an `rclone`
+container too. Each deletion carries the pod's uid as a precondition, so a pod that was replaced
+in the meantime is not hit.
+
+**Opt-in**, both in the consumer's namespace: the label `rclone.wieseschwarm/heal: "true"` on the
+namespace, and this RoleBinding.
+
+```yaml
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: csi-rclone-healer
+  namespace: <namespace>
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: csi-rclone-healer
+subjects:
+  - kind: ServiceAccount
+    name: csi-rclone-healer
+    namespace: csi-rclone
+```
+
+The ClusterRole `csi-rclone-healer` (get, list and delete pods, list PVCs) is bound by nothing in
+this repo, so the healer can touch pods only where a namespace binds it. Beyond that its token can
+list namespaces, list the pods of `csi-rclone` and read DaemonSets there. A label without the
+RoleBinding logs `<namespace>: HTTP Error 403: Forbidden` every pass; a RoleBinding without the
+label does nothing.
+
+What it cannot do:
+
+- A replacement can land on another node and leave a pending upload in the old node's cache. Its
+  log line names the node the deleted pod ran on: compare it with the new pod's node
+  (`kubectl -n <namespace> get pod -o wide`), and if they differ, run the dirty check from
+  "Write cache" on the old node.
+- Namespaces without the opt-in still need the manual step in "Driver restarts and upgrades".
+- A pod without a ReplicaSet or StatefulSet as owner is left alone; nothing would recreate it.
+
+How to see it work:
+
+```bash
+kubectl -n csi-rclone logs deploy/csi-rclone-healer --since=1h
+```
+
+It prints `started, a pass every 30 s`, then `opted-in namespaces: <list or none>` at start-up and
+whenever that set changes, and one line per deletion:
+`deleted <namespace>/<pod> on <node>: <container> started <t> before driver <t>` (or
+`<container> not running, pod started <t> before driver <t>`). A namespace whose calls fail gets
+`<namespace>: <error>` and the pass goes on. After 10 passes in a row in which every API call
+failed, it exits, so its restart count shows it. It has no probes (it serves no port) and no VPA
+(its footprint is fixed).
+
+After a change to the script, run its tests; CI does not:
+
+```bash
+python3 -I kubernetes/01_infrastructure/csi-rclone/config/healer.py --self-test
+```
+
+Expected: `self-test ok`.
 
 ## Write cache
 
@@ -194,16 +276,16 @@ On unmount the driver waits up to about two minutes for queued uploads.
 
 ## Alerts and metrics
 
-| Alert                   | Means                                                                                                 | Do                                                                                  |
-| ----------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `RcloneDriverRestarted` | The `rclone` container of a driver pod restarted (crash, OOM kill). Every mount on its node is stale. | Delete the consumer pods on that node (command above).                              |
-| `RcloneUploadsStuck`    | A mount has had queued or failed uploads, or a full cache, for 30 minutes.                            | Check the server and the driver's log. Restarting the consumer retries the uploads. |
-| `RcloneLoginRefused`    | The server answered the driver with 401 or 429.                                                       | Find the consumer with the bad Secret, then follow "Credentials", Recovery.         |
+| Alert                   | Means                                                                                                 | Do                                                                                                                                                                                               |
+| ----------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `RcloneDriverRestarted` | The `rclone` container of a driver pod restarted (crash, OOM kill). Every mount on its node is stale. | Opted-in namespaces: the healer deletes the pods; compare nodes in its log and run the dirty check for any that moved ("Healer"). Others: delete the consumer pods on that node (command above). |
+| `RcloneUploadsStuck`    | A mount has had queued or failed uploads, or a full cache, for 30 minutes.                            | Check the server and the driver's log. Restarting the consumer retries the uploads.                                                                                                              |
+| `RcloneLoginRefused`    | The server answered the driver with 401 or 429.                                                       | Find the consumer with the bad Secret, then follow "Credentials", Recovery.                                                                                                                      |
 
 `RcloneDriverRestarted` counts container restarts. A driver pod that is replaced (upgrade,
 deletion, eviction) starts at zero and raises nothing; upgrades are covered by the skill, an
-eviction by nothing. The alert also clears by itself after ten minutes although the mounts stay
-dead. A consumer with a liveness probe on its mount closes both gaps: it turns not Ready and
+eviction only by the healer, in opted-in namespaces. The alert also clears by itself after ten
+minutes although the mounts stay dead. A consumer with a liveness probe on its mount closes both gaps: it turns not Ready and
 keeps `KubeDeploymentReplicasMismatch` on until it is replaced. `RcloneLoginRefused` shortens the search but cannot prevent the lockout. It
 is proven by a rule test only: firing it for real would repeat the lockout.
 

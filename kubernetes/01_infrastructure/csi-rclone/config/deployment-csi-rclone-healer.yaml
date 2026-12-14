@@ -1,0 +1,53 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: csi-rclone-healer
+  namespace: csi-rclone
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: csi-rclone-healer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: csi-rclone-healer
+      annotations:
+        configmap.reloader.stakater.com/reload: "csi-rclone-healer"
+    spec:
+      serviceAccountName: csi-rclone-healer
+      # Lists and deletes pods through the API.
+      automountServiceAccountToken: true
+      hostUsers: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+      containers:
+        - name: healer
+          image: python:3.15.3-alpine@sha256:48c53a5a356e3f955049f568808a1497e3d2fed2db1f792b6525218e3bf7d8c7
+          command: [python3, -I, -u, /opt/healer/healer.py]
+          env:
+            - name: INTERVAL
+              value: "30"
+          resources:
+            requests:
+              cpu: 5m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: healer
+              mountPath: /opt/healer
+              readOnly: true
+              recursiveReadOnly: Enabled
+      volumes:
+        - name: healer
+          configMap:
+            name: csi-rclone-healer

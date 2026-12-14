@@ -98,7 +98,8 @@ upgrades") into a scratch file: pods and their nodes, as they are before the rol
 ### 5. Go or no-go
 
 Give the user a short summary: versions, findings of steps 2 and 3, pre-flight result, and the
-pods you will delete, each of which is down for as long as its restart takes. Wait for an explicit
+pods that will be replaced (by you or by the healer), each of which is down for as long as its
+restart takes. Wait for an explicit
 go. The user merges the PR and says so.
 
 ### 6. Rollout
@@ -116,8 +117,11 @@ A rollout that stalls goes to step 9.
 
 ### 7. Consumers
 
-Only after the rollout is complete on all three nodes: run the listing command again and delete
-every pod it shows, then wait until each replacement is Ready. The fresh listing also catches a
+Only after the rollout is complete on all three nodes: run the listing command again. Leave the
+pods of namespaces that opted in to the healer (`kubectl get ns -l rclone.wieseschwarm/heal=true`)
+alone: the healer deletes them itself within a pass or two of the rollout's end (runbook,
+"Healer"), and a second deletion would only restart the fresh replacement. Delete every other pod
+the listing shows, then wait until each replacement is Ready. The fresh listing also catches a
 consumer that was replaced since step 4; the saved list is kept for the node comparison in step 8.
 All at once is fine; short interruptions are accepted here.
 
@@ -125,10 +129,14 @@ All at once is fine; short interruptions are accepted here.
 
 - Each consumer lists its folder: `kubectl -n <ns> exec <pod> -- ls <mountPath>`. For a pod the
   user has barred from `exec`, ask the user to check the app instead.
-- Each replacement runs on the node its predecessor ran on (compare with the saved list). A pod
-  that moved may have left an unfinished upload in its old node's cache. Check that node with the
-  command under "Write cache" in the runbook, report what it lists, and drain it as described
-  there if the user agrees.
+- Each replacement runs on the node its predecessor ran on (compare with the saved list). For the
+  pods the healer deleted, use its log lines, which name the node each deleted pod ran on:
+  `kubectl -n csi-rclone logs deploy/csi-rclone-healer --since=30m | grep deleted`. Expect one
+  line per opted-in consumer; a missing one means the healer skipped that pod (look for an error
+  line naming its namespace), so delete it by hand as in step 7. A pod that moved may have left
+  an unfinished upload in its old node's cache. Check that node with the command under "Write
+  cache" in the runbook, report what it lists, and drain it as described there if the user
+  agrees.
 - The step 4 loop again: every driver pod answers, no queued upload stays, no 401 or 429 counter
   grows.
 - `kubectl -n csi-rclone logs -l app=csi-rclone-node -c rclone --since=15m --tail=-1 --prefix`

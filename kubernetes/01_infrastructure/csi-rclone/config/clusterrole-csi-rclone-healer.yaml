@@ -1,0 +1,13 @@
+---
+# Bound by nothing here: each opted-in namespace binds it with a RoleBinding of its own.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: csi-rclone-healer
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, delete]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [list]
