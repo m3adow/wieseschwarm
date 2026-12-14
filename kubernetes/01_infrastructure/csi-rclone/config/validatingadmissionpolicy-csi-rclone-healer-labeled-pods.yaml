@@ -4,7 +4,8 @@ kind: ValidatingAdmissionPolicy
 metadata:
   name: csi-rclone-healer-labeled-pods
 spec:
-  # Fail refuses only the healer: the match condition is a string compare that cannot err.
+  # Fail denies the healer if the policy breaks. Other users skip it via the false match
+  # condition; only an error there (an empty username, never issued here) would deny them.
   failurePolicy: Fail
   matchConstraints:
     resourceRules:

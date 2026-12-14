@@ -229,10 +229,19 @@ this repo, so the healer can touch pods only where a namespace binds it. RBAC ca
 label, so the ValidatingAdmissionPolicy `csi-rclone-healer-labeled-pods` enforces the pod label
 at the API server: it refuses every pod deletion by the healer's ServiceAccount unless the pod
 carries the label, and it matches no other user. Its `failurePolicy` is `Fail`, so a policy that
-cannot be evaluated refuses the healer rather than letting it through. To verify it in a
-namespace with the RoleBinding, an impersonated
-`kubectl delete pod <unlabelled pod> -n <namespace> --dry-run=server --as=system:serviceaccount:csi-rclone:csi-rclone-healer`
-must be refused with the policy's message; `--dry-run=server` deletes nothing.
+cannot be evaluated refuses the healer rather than letting it through. To verify it, impersonate
+the healer in a namespace with the RoleBinding and delete an unlabelled pod; `--dry-run=server`
+deletes nothing, and the answer must be a refusal with the policy's message:
+
+```bash
+kubectl delete pod <unlabelled pod> -n <namespace> --dry-run=server \
+  --as=system:serviceaccount:csi-rclone:csi-rclone-healer
+```
+
+Mind `Fail` when editing the policy: an error in its match rules or match condition would refuse
+every pod DELETE in the cluster (first sign: pods stuck in `Terminating`), so test an edit with
+`kubectl apply --dry-run=server -f <file>` and check the policy's `status.typeChecking` after the
+sync.
 
 Beyond that its token can list namespaces, list the pods of `csi-rclone` and read the DaemonSet
 `csi-rclone-node`. A namespace label without the RoleBinding logs
