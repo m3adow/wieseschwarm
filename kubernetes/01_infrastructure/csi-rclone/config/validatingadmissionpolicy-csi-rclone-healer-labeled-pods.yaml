@@ -1,0 +1,26 @@
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: csi-rclone-healer-labeled-pods
+spec:
+  # Fail refuses only the healer: the match condition is a string compare that cannot err.
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["DELETE"]
+        resources: ["pods"]
+  matchConditions:
+    - name: healer-only
+      expression: request.userInfo.username == "system:serviceaccount:csi-rclone:csi-rclone-healer"
+  validations:
+    # On DELETE, object is null and oldObject is the pod being deleted.
+    - expression: >-
+        has(oldObject.metadata.labels) &&
+        "rclone.wieseschwarm/heal" in oldObject.metadata.labels &&
+        oldObject.metadata.labels["rclone.wieseschwarm/heal"] == "true"
+      message: >-
+        The healer may delete only pods labelled rclone.wieseschwarm/heal: "true".
+        See kubernetes/01_infrastructure/csi-rclone/CLAUDE.md, "Healer".

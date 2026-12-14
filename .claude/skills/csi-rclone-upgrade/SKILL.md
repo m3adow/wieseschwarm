@@ -117,8 +117,9 @@ A rollout that stalls goes to step 9.
 ### 7. Consumers
 
 Only after the rollout is complete on all three nodes: run the listing command again. Leave the
-pods of namespaces that opted in to the healer (`kubectl get ns -l rclone.wieseschwarm/heal=true`)
-alone: the healer deletes them itself within about three minutes of the rollout's end (it pauses
+pods that opted in to the healer alone, meaning pods labelled `rclone.wieseschwarm/heal=true` in a
+namespace with the same label (`kubectl get ns -l rclone.wieseschwarm/heal=true`,
+`kubectl get pods -A -l rclone.wieseschwarm/heal=true`): the healer deletes them itself within about three minutes of the rollout's end (it pauses
 while any driver pod is unavailable; runbook, "Healer"), and a second deletion would only restart
 the fresh replacement. Delete every other pod
 the listing shows, then wait until each replacement is Ready. The fresh listing also catches a

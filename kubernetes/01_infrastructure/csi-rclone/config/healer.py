@@ -11,7 +11,9 @@ from datetime import datetime, timezone
 SA = "/var/run/secrets/kubernetes.io/serviceaccount"
 DRIVER_DS = "/apis/apps/v1/namespaces/csi-rclone/daemonsets/csi-rclone-node"
 DRIVER_PODS = "/api/v1/namespaces/csi-rclone/pods?resourceVersion=0"
-OPTED_IN = "/api/v1/namespaces?labelSelector=rclone.wieseschwarm%2Fheal%3Dtrue&resourceVersion=0"
+HEAL = "rclone.wieseschwarm/heal"
+HEAL_SELECTOR = "labelSelector=rclone.wieseschwarm%2Fheal%3Dtrue&resourceVersion=0"
+OPTED_IN = f"/api/v1/namespaces?{HEAL_SELECTOR}"
 API_ERRORS = (OSError, ValueError, http.client.HTTPException)
 
 
@@ -44,7 +46,8 @@ def decide(daemonset, driver_pods, pvcs, pods, now):
         owners = meta.get("ownerReferences", [])
         controller = next((o["kind"] for o in owners if o.get("controller")), None)
         d = driver_start.get(spec.get("nodeName"))
-        if meta.get("deletionTimestamp") or controller not in ("ReplicaSet", "StatefulSet") or not d:
+        if (meta.get("labels", {}).get(HEAL) != "true" or meta.get("deletionTimestamp")
+                or controller not in ("ReplicaSet", "StatefulSet") or not d):
             continue
         d_time = datetime.fromisoformat(d)
         if d_time > now:
@@ -101,10 +104,12 @@ def self_test():
         }
 
     def pod(name, started, start_time=before, claim="files", mounted=True, kind="ReplicaSet",
-            node="n1", deleting=False, phase="Running"):
+            node="n1", deleting=False, phase="Running", labeled=True):
         state = {"running": {"startedAt": started}} if started else {"waiting": {}}
         owners = [{"kind": kind, "uid": "x", "controller": True}] if kind else []
         meta = {"name": name, "uid": name, "ownerReferences": owners}
+        if labeled:
+            meta["labels"] = {HEAL: "true"}
         if deleting:
             meta["deletionTimestamp"] = after
         mounts = [{"name": "v", "mountPath": "/v"}] if mounted else []
@@ -144,6 +149,9 @@ def self_test():
     assert picked([pod("a", before, node="n2"), pod("b", before, node="n3")]) == []
     assert picked([pod("a", before, kind=None), pod("b", before, kind="Job")]) == []
     assert picked([pod("a", before, deleting=True)]) == []
+    opted_out = pod("c", before)
+    opted_out["metadata"]["labels"][HEAL] = "false"
+    assert picked([pod("a", before, labeled=False), pod("b", None, labeled=False), opted_out]) == []
     for field in ("updatedNumberScheduled", "numberAvailable", "observedGeneration"):
         rolling = {**ds, "status": {**ds["status"], field: 1}}
         assert picked([pod("a", before)], daemonset=rolling) == []
@@ -217,7 +225,7 @@ def main():
             for ns in namespaces:
                 try:
                     pvcs = api("GET", f"/api/v1/namespaces/{ns}/persistentvolumeclaims?resourceVersion=0")
-                    pods = api("GET", f"/api/v1/namespaces/{ns}/pods?resourceVersion=0")
+                    pods = api("GET", f"/api/v1/namespaces/{ns}/pods?{HEAL_SELECTOR}")
                     for pod, why in decide(ds, drivers, pvcs["items"], pods["items"], now):
                         name, uid = pod["metadata"]["name"], pod["metadata"]["uid"]
                         api("DELETE", f"/api/v1/namespaces/{ns}/pods/{name}", {"preconditions": {"uid": uid}})

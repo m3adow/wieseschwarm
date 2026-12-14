@@ -12,7 +12,9 @@ resources:
   - serviceaccount-csi-rclone-healer.yaml
   - servicemonitor-csi-rclone.yaml
   - storageclass-rclone.yaml
+  - validatingadmissionpolicy-csi-rclone-healer-labeled-pods.yaml
   - validatingadmissionpolicy-rclone-pvc-no-k8up.yaml
+  - validatingadmissionpolicybinding-csi-rclone-healer-labeled-pods.yaml
   - validatingadmissionpolicybinding-rclone-pvc-no-k8up.yaml
 
 # Fixed name, so the Deployment's Reloader annotation can name it.
