@@ -46,6 +46,7 @@ spec:
             http:
               middlewares:
                 - traefik-strip-cf-connecting-ip@kubernetescrd
+              aliasHeadersStrategy: delete
           tunnel:
             port: 8444
             exposedPort: 8444
