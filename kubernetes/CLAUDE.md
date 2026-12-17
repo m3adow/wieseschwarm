@@ -240,17 +240,17 @@ An app's `PrometheusRule` can also read cluster-standard series from kube-state-
 
 ## Public exposure (Cloudflare Tunnel + external-dns)
 
-Public internet exposure runs through a Cloudflare Tunnel (`cloudflared`, 2 replicas) to Traefik. Tunnel routing is **git-managed** in the cloudflared ConfigMap: a single wildcard ingress rule (`*.wieseclan.eu.org` → `https://traefik-internal.traefik.svc.cluster.local.:8444`, `noTLSVerify: true`) routes everything to Traefik's `tunnel` entrypoint, so per-app exposure never touches the tunnel config.
+Public internet exposure runs through a Cloudflare Tunnel (`cloudflared`, 2 replicas) to Traefik. Tunnel routing is **git-managed** in the cloudflared ConfigMap: one wildcard ingress rule per public zone (`*.wieseclan.eu.org`, `*.wieseclan.de` → `https://traefik-internal.traefik.svc.cluster.local.:8444`, `noTLSVerify: true`) routes everything to Traefik's `tunnel` entrypoint, so per-app exposure never touches the tunnel config.
 
 **Caution:** the tunnel runs with a token, but its remote configuration is empty ("Published application routes" in the Zero Trust dashboard shows none), which is why the local config file applies. Never add routes in the dashboard — a non-empty remote configuration takes precedence and the git-managed ConfigMap would be silently ignored (cloudflare/cloudflared#633).
 
 **Single source of truth for the tunnel:**
 
-| Item            | Value                                                   |
-| --------------- | ------------------------------------------------------- |
-| Tunnel ID       | `0c7f5b3b-6179-4d8a-beff-954e8e87e37c`                  |
-| CNAME target    | `0c7f5b3b-6179-4d8a-beff-954e8e87e37c.cfargotunnel.com` |
-| Public DNS zone | `wieseclan.eu.org` (Cloudflare, Free plan)              |
+| Item             | Value                                                      |
+| ---------------- | ---------------------------------------------------------- |
+| Tunnel ID        | `0c7f5b3b-6179-4d8a-beff-954e8e87e37c`                     |
+| CNAME target     | `0c7f5b3b-6179-4d8a-beff-954e8e87e37c.cfargotunnel.com`    |
+| Public DNS zones | `wieseclan.eu.org`, `wieseclan.de` (Cloudflare, Free plan) |
 
 **To expose an application publicly**, add an IngressRoute with the external-dns target annotation — nothing else:
 
@@ -280,9 +280,11 @@ external-dns (wave -1, `sources: [traefik-proxy]`) sees the IngressRoute and cre
 
 **Constraints:**
 
-- Only first-level subdomains (`<app>.wieseclan.eu.org`): Cloudflare Universal SSL (Free plan) does not cover deeper levels (`a.b.wieseclan.eu.org`).
+- Only first-level subdomains of either zone (`<app>.wieseclan.eu.org`): Cloudflare Universal SSL (Free plan) does not cover deeper levels (`a.b.wieseclan.eu.org`).
 - Any DNS record pointing at the tunnel reaches Traefik; the IngressRoute set is the real exposure gate (no matching route → 404).
 - **The `tunnel` entrypoint trusts `X-Forwarded-For`**, because only the cloudflared pods can reach it (`network-policies/traefik/networkpolicy-allow-cloudflared-tunnel.yaml`). Cloudflare appends the client address to whatever the client sent, and Traefik appends the cloudflared pod's, so the right-most entry before the proxies is the real client: apps behind it may act on it, for example by banning it. A trusted entrypoint passes client-sent forwarding headers through, so its middleware `strip-client-forwarding` deletes `X-Forwarded-Host`, `-Method`, `-Prefix`, `-Uri`, the two TLS client-cert headers and `X-Real-Ip` (which is therefore absent), and pins `X-Forwarded-Port` to 443; `aliasHeadersStrategy: delete` drops aliases such as `X_Real_Ip`. A header Traefik doesn't manage passes unchanged on every entrypoint, so `websecure` deletes `CF-Connecting-IP` and, with the same `aliasHeadersStrategy`, aliases such as `Cf_Connecting_Ip`: only the tunnel path carries Cloudflare's value. It is served by the ClusterIP Service `traefik-internal`, not the LoadBalancer. Besides cloudflared, processes and hostNetwork pods on Traefik's own node reach it too (`allow-own-node`).
+- **`wieseclan.de` also holds records the cluster does not manage**, mail among them. external-dns touches only records it owns (TXT registry, prefix `_external-dns.`). If a name already has a record that it does not own, it leaves that record alone and the new hostname never reaches the tunnel; delete the old record by hand first.
+- The Cloudflare API token of cert-manager and external-dns needs `Zone: DNS: Edit` on both zones.
 - A public route lists only `tunnel`; public hostnames never resolve to the LAN IP, so `websecure` would serve nobody. The public routes that predate the entrypoint still list both.
 - external-dns reads only the `external-dns.kubernetes.io/` annotation prefix (default since v0.22). The old `external-dns.alpha.kubernetes.io/` prefix is silently ignored, and a Traefik IngressRoute without an explicit `target` annotation yields no DNS record. With `policy: sync`, external-dns then deletes the records it owns, so a dropped annotation takes the hostname offline without any error.
 - If the tunnel is ever recreated: update the tunnel token SopsSecret, the table above, and every `external-dns.kubernetes.io/target` annotation (grep for `cfargotunnel.com`). Leave the new tunnel's dashboard routes empty so the git-managed ConfigMap stays authoritative.
@@ -326,7 +328,7 @@ middlewares:
     namespace: traefik
 ```
 
-It admits only `192.168.10.0/24` and `192.168.67.0/24` and answers everyone else with 403. That includes pod-network pods via both the LB IP and the ClusterIP (tested from all nodes). hostNetwork pods and node processes are untested: they may arrive with a node address, which lies inside `192.168.10.0/24`. That relies on Traefik's LoadBalancer Service keeping `externalTrafficPolicy: Local`: with `Cluster`, LAN clients arrive masqueraded to a node address and get locked out. `IPAllowList` keys on the peer address, not on `X-Forwarded-For`, so a spoofed header changes nothing. LAN-only routes stay on `websecure` and never list `tunnel`. Public routes don't use the middleware. To check a route, `curl` it from a short-lived pod (403) and from a LAN client (works); the plan-application skill, Step 4.4, has the commands.
+It admits only `192.168.10.0/24` and `192.168.67.0/24` and answers everyone else with 403. That includes pod-network pods via both the LB IP and the ClusterIP (tested from all nodes). hostNetwork pods and node processes get 403 as well (tested 2026-12-17 from all three nodes), so whatever dials from a node needs the app's Service address instead. LAN access relies on Traefik's LoadBalancer Service keeping `externalTrafficPolicy: Local`: with `Cluster`, LAN clients arrive masqueraded to a node address and get locked out. `IPAllowList` keys on the peer address, not on `X-Forwarded-For`, so a spoofed header changes nothing. LAN-only routes stay on `websecure` and never list `tunnel`. Public routes don't use the middleware. To check a route, `curl` it from a short-lived pod (403) and from a LAN client (works); the plan-application skill, Step 4.4, has the commands.
 
 ## Database provisioning (native MariaDB CRDs)
 
