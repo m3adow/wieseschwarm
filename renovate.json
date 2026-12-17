@@ -78,8 +78,8 @@
   ],
   "packageRules": [
     {
-      "description": "Auto-merge minor and patch updates",
-      "matchUpdateTypes": ["minor", "patch"],
+      "description": "Auto-merge minor, patch and digest updates",
+      "matchUpdateTypes": ["minor", "patch", "digest"],
       "automerge": true,
       "automergeType": "pr",
       "platformAutomerge": true,
