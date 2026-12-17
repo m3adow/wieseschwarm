@@ -30,7 +30,11 @@
       "variant": "high",
       "description": "Reviews or assesses without changing the repository",
       "permission": {
-        "edit": { "*": "deny", "agent-out/*": "allow" }
+        "edit": {
+          "*": "deny",
+          "agent-out/assessment.md": "allow",
+          "agent-out/review.md": "allow"
+        }
       }
     }
   }
