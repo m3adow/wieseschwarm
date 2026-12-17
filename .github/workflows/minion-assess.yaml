@@ -14,6 +14,9 @@ on:
       agent_ref:
         type: string
         default: main
+      big:
+        type: boolean
+        default: false
     secrets:
       app_private_key:
         required: true
@@ -24,6 +27,7 @@ permissions: {}
 
 env:
   OPENCODE_VERSION: "1.19.6"
+  AGENT: ${{ inputs.big && 'reader-big' || 'reader' }}
 
 concurrency:
   group: minion-assess-${{ github.repository }}-${{ inputs.pr_number }}
@@ -85,7 +89,7 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
           OPENCODE_CONFIG: ${{ github.workspace }}/agent/.github/minion/opencode.json
         run: |
-          opencode run --agent reader \
+          opencode run --agent "$AGENT" \
             "$(cat "$GITHUB_WORKSPACE/agent/.github/minion/prompts/assessor.md")" < /dev/null
       - uses: actions/upload-artifact@v7
         if: always()
@@ -133,7 +137,9 @@ jobs:
           if [[ $ASSESS_RESULT != success ]] || ! "$scripts/sanitize.sh" out/assessment.md body.md; then
             echo "The assessment run produced no result." > body.md
           fi
-          model=$(jq -r .agent.reader.model agent/.github/minion/opencode.json)
-          printf '\n\n<sub>Advisory only. Model: %s. Commit: %s. [Run](%s)</sub>\n' \
-            "$model" "${HEAD_SHA:0:7}" "$RUN_URL" >> body.md
+          model=$(jq -r --arg a "$AGENT" '.agent[$a].model' agent/.github/minion/opencode.json)
+          hint=''
+          [[ $AGENT != reader ]] || hint=" Comment \`/minion review\` for a second look by the bigger model."
+          printf '\n\n<sub>Advisory only. Model: %s. Commit: %s. [Run](%s)%s</sub>\n' \
+            "$model" "${HEAD_SHA:0:7}" "$RUN_URL" "$hint" >> body.md
           "$scripts/sticky-comment.sh" "$PR" body.md

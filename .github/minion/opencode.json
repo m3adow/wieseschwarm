@@ -26,6 +26,19 @@
     },
     "reader": {
       "mode": "primary",
+      "model": "openrouter/deepseek/deepseek-v4.1-flash-1214",
+      "variant": "max",
+      "description": "Reviews or assesses without changing the repository",
+      "permission": {
+        "edit": {
+          "*": "deny",
+          "agent-out/assessment.md": "allow",
+          "agent-out/review.md": "allow"
+        }
+      }
+    },
+    "reader-big": {
+      "mode": "primary",
       "model": "openrouter/openai/gpt-6.1-sol",
       "variant": "max",
       "description": "Reviews or assesses without changing the repository",

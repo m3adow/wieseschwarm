@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: publish-issue.sh   (in the workspace root: repo/ at the base, out/ the artifact)
-# env: GH_TOKEN GH_REPO APP_SLUG N TITLE OWNER RUN_URL RUN_NUMBER HAS_CHANGES WORK_RESULT
+# env: GH_TOKEN GH_REPO APP_SLUG N TITLE OWNER RUN_URL RUN_NUMBER HAS_CHANGES WORK_RESULT REVIEW_ONLY
 set -euo pipefail
 
 tmp=$(mktemp -d)
@@ -63,6 +63,26 @@ cut_to() {
     print $t' "$1"
 }
 
+model() { jq -r --arg a "$1" '.agent[$a].model' "$config"; }
+
+if [[ ${REVIEW_ONLY:-} == true ]]; then
+  if [[ ${WORK_RESULT:-} == success ]] && usable out/review.md && "$here/sanitize.sh" out/review.md "$tmp/review.md"; then
+    {
+      printf 'Review of the whole pull request by %s.\n\n' "$(model reader-big)"
+      cat "$tmp/review.md"
+    } > "$tmp/c.md"
+    {
+      cut_to 60000 < "$tmp/c.md"
+      printf '\nNothing was changed. To have findings fixed, comment `/minion` and say which.\n\n'
+      printf '<sub>Model: %s. [Run](%s)</sub>\n' "$(model reader-big)" "$RUN_URL"
+    } > "$tmp/body.md"
+  else
+    printf 'The review produced no result. [Run](%s)\n' "$RUN_URL" > "$tmp/body.md"
+  fi
+  gh pr comment "$N" --body-file "$tmp/body.md" > /dev/null
+  exit 0
+fi
+
 if usable out/summary.md; then
   "$here/sanitize.sh" out/summary.md "$tmp/summary.md"
 else
@@ -110,7 +130,10 @@ cd "$work"
 
 review_comment() {
   if usable out/review.md && "$here/sanitize.sh" out/review.md "$tmp/review.md"; then
-    { printf 'Review of the final version by %s.\n\n' "$(jq -r .agent.reader.model "$config")"; cat "$tmp/review.md"; } > "$tmp/c.md"
+    {
+      printf 'Review of the final version by %s. Comment `/minion review` for a second look by the bigger model.\n\n' "$(model reader)"
+      cat "$tmp/review.md"
+    } > "$tmp/c.md"
   else
     printf 'The final review produced no result. [Run](%s)\n' "$RUN_URL" > "$tmp/c.md"
   fi
