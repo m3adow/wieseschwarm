@@ -20,6 +20,10 @@ spec:
         values: |
           k8up:
             timezone: "Europe/Berlin"
+            envVars:
+              # No Pushgateway; the default 127.0.0.1 logs an error after every backup.
+              - name: BACKUP_PROMURL
+                value: ""
     # ServiceMonitor only needs the prometheus-operator CRDs (wave -4), not k8up's
     # own, so it rides along here instead of in a separate config Application.
     - repoURL: git@github.com:m3adow/wieseschwarm.git

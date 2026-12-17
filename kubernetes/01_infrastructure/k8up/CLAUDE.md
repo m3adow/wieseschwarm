@@ -257,8 +257,9 @@ state deliberately and stays silent. Detecting a _never-ran_ backup needs the pe
 restore drill, which does not exist yet.
 
 **Skipped files are a log-only signal.** restic's per-run error count never becomes a
-metric: k8up pushes its restic statistics to a Pushgateway that does not exist here
-(`prometheus send failed … 127.0.0.1:80` in every backup log). `K8upBackupSkippedFiles` is
+metric: k8up can only push its restic statistics to a Pushgateway, and there is none here. The
+push is off (`BACKUP_PROMURL` is empty on the operator); k8up's default `http://127.0.0.1/` put a
+`prometheus send failed` stack trace into every backup log. `K8upBackupSkippedFiles` is
 therefore a LogQL rule (`grafana-alloy/cluster-rules/prometheusrule-k8up-logs.yaml`,
 evaluated by the Loki ruler, see `grafana-alloy/CLAUDE.md`). It reads the backup pod's
 `backup finished … "errors": N` line, keeps the latest value per namespace within 26 h, and
