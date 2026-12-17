@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: publish-issue.sh   (in the workspace root: repo/ at the base, out/ = the artifact)
+# Usage: publish-issue.sh   (in the workspace root: repo/ at the base, out/ the artifact)
 # env: GH_TOKEN GH_REPO APP_SLUG N TITLE OWNER RUN_URL RUN_NUMBER HAS_CHANGES WORK_RESULT
 set -euo pipefail
 
