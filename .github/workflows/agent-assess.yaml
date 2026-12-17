@@ -38,6 +38,7 @@ jobs:
       pull-requests: read
     outputs:
       eligible: ${{ steps.guard.outputs.eligible }}
+      head_sha: ${{ steps.guard.outputs.head_sha }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -65,11 +66,14 @@ jobs:
             and .head.repo.full_name == $repo
             and .state == "open"' "$RUNNER_TEMP/pr.json" > /dev/null \
             || { echo "pull request is not an open Renovate PR from this repository" >&2; exit 1; }
+          sha=$(jq -r .head.sha "$RUNNER_TEMP/pr.json")
+          [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "malformed head sha" >&2; exit 1; }
           mkdir repo/agent-out
           echo "agent-out/" >> repo/.git/info/exclude
           jq -r '"Base branch: \(.base.ref)\nTitle: \(.title)\n\n\(.body // "")"' \
             "$RUNNER_TEMP/pr.json" > repo/agent-out/pr.md
           echo "eligible=true" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$sha" >> "$GITHUB_OUTPUT"
       - name: Install opencode
         run: |
           npm install --global "opencode-ai@$OPENCODE_VERSION"
@@ -121,12 +125,15 @@ jobs:
           GH_REPO: ${{ github.repository }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
           PR: ${{ inputs.pr_number }}
+          ASSESS_RESULT: ${{ needs.assess.result }}
+          HEAD_SHA: ${{ needs.assess.outputs.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           scripts=agent/.github/agent/scripts
-          if ! "$scripts/sanitize.sh" out/assessment.md body.md; then
+          if [[ $ASSESS_RESULT != success ]] || ! "$scripts/sanitize.sh" out/assessment.md body.md; then
             echo "The assessment run produced no result." > body.md
           fi
           model=$(jq -r .agent.reader.model agent/.github/agent/opencode.json)
-          printf '\n\n<sub>Advisory only. Model: %s. [Run](%s)</sub>\n' "$model" "$RUN_URL" >> body.md
+          printf '\n\n<sub>Advisory only. Model: %s. Commit: %s. [Run](%s)</sub>\n' \
+            "$model" "${HEAD_SHA:0:7}" "$RUN_URL" >> body.md
           "$scripts/sticky-comment.sh" "$PR" body.md
