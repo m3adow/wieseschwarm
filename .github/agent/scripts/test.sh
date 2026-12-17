@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# pre-commit exports GIT_INDEX_FILE; without this the fixtures would clobber the real index
+# git hooks export GIT_DIR and GIT_INDEX_FILE; fixtures would write to the real repo
 unset "${!GIT_@}"
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -78,14 +78,29 @@ t4_empty_patch() {
 }
 
 t5_sanitize_mentions() {
-  printf 'hi @someone, img:1@sha256:ab and actions/checkout@v7 and @@x\n' > "$tmp/t5.in"
+  printf 'hi @someone, img:1@sha256:ab and actions/checkout@v7 and @@x a@b.example\n' > "$tmp/t5.in"
   "$sanitize" "$tmp/t5.in" "$tmp/t5.out"
   local s
   s=$(<"$tmp/t5.out")
   [[ $s != *'@someone'* && $s == *someone* ]] || fail "mention not broken: $s"
-  [[ $s != *'@@x'* && $s == *x ]] || fail "double @: $s"
+  [[ $s != *'@@x'* && $s == *'@@'* ]] || fail "double @: $s"
   [[ $s == *'img:1@sha256:ab'* ]] || fail "digest changed: $s"
   [[ $s == *'checkout@v7'* ]] || fail "action pin changed: $s"
+  [[ $s == *'a@b.example'* ]] || fail "address changed: $s"
+}
+
+t5b_sanitize_mention_evasions() {
+  local form s
+  for form in '_@octocat_' '__@octocat__' '&#64;octocat' '&#64octocat' '&#x40;octocat' \
+    '&commat;octocat' '@&#111;ctocat'; do
+    printf 'x %s\n' "$form" > "$tmp/t5b.in"
+    "$sanitize" "$tmp/t5b.in" "$tmp/t5b.out"
+    s=$(<"$tmp/t5b.out")
+    [[ $s =~ @[A-Za-z0-9\&] ]] && fail "still a mention: $form -> $s"
+    [[ $s == *octocat* || $s == *ctocat* ]] || fail "text lost: $form -> $s"
+    [[ $s == *$'\xe2\x80\x8b'* ]] || fail "not neutralised: $form -> $s"
+  done
+  return 0
 }
 
 t6_sanitize_truncates() {
@@ -166,10 +181,24 @@ t12_write_through_symlink() {
   [[ ! -e .github/workflows/x.yaml ]] || fail "workflow written"
 }
 
+t13_diff_failure_fails_closed() {
+  new_repo t13
+  mkdir -p .github/workflows
+  echo x: 1 > .github/workflows/x.yaml
+  make_patch "$tmp/t13.patch"
+  mkdir "$tmp/shim"
+  printf '#!/usr/bin/env bash\n[[ $1 == diff ]] && exit 128\nexec %s "$@"\n' "$(command -v git)" > "$tmp/shim/git"
+  chmod +x "$tmp/shim/git"
+  rc=0
+  out=$(PATH="$tmp/shim:$PATH" "$apply" "$tmp/t13.patch" 2>/dev/null) || rc=$?
+  [[ $rc -ne 0 && $rc -ne 3 && $rc -ne 4 ]] || fail "rc=$rc"
+  [[ -z $out ]] || fail "stdout: $out"
+}
+
 for t in t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
-  t5_sanitize_mentions t6_sanitize_truncates t7_rename_into_workflows \
+  t5_sanitize_mentions t5b_sanitize_mention_evasions t6_sanitize_truncates t7_rename_into_workflows \
   t8_sanitize_missing_input t9_odd_path_names t10_deleted_workflow \
-  t11_binary_mode_symlink t12_write_through_symlink; do
+  t11_binary_mode_symlink t12_write_through_symlink t13_diff_failure_fails_closed; do
   ("$t")
   echo "ok $t"
 done
