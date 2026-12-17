@@ -631,7 +631,7 @@ new_task() {
   ws=$tmp/$1
   d=$ws/d
   mkdir -p "$d"
-  echo '{"title":"Fix it","body":"Original body"}' > "$d/item.json"
+  echo '{"title":"Fix it","body":"Original body","user":{"login":"m3adow"}}' > "$d/item.json"
   echo '[]' > "$d/comments.json"
 }
 
@@ -641,10 +641,10 @@ task() {
 
 new_pr_task() {
   new_task "$1"
-  echo '{"title":"The PR","body":"PR body"}' > "$d/item.json"
+  echo '{"title":"The PR","body":"PR body","user":{"login":"minion[bot]"},"head":{"ref":"feature/other"}}' > "$d/item.json"
   echo '[]' > "$d/reviews.json"
   echo '[]' > "$d/review-comments.json"
-  echo '{"title":"Fix it","body":"Original body"}' > "$d/origin.json"
+  echo '{"title":"Fix it","body":"Original body","user":{"login":"m3adow"}}' > "$d/origin.json"
 }
 
 cm() { printf '{"user":{"login":"%s"},"body":"%s","created_at":"%s"}' "$1" "$2" "$3"; }
@@ -756,11 +756,49 @@ b11_body_cannot_forge_a_section() {
   [[ $(task) != *$'\n## Current instruction'* ]] || fail "forged heading: $(task)"
 }
 
+b12_foreign_item_or_origin_fails() {
+  new_task b12
+  local rc=0
+  echo '{"title":"T","body":"STRANGER-BODY","user":{"login":"stranger"}}' > "$d/item.json"
+  task > "$ws/out" 2>&1 || rc=$?
+  [[ $rc -ne 0 && $(<"$ws/out") != *STRANGER-BODY* ]] || fail "issue by a stranger: rc=$rc"
+  new_pr_task b12b
+  echo '{"title":"T","body":"STRANGER-BODY","user":{"login":"m3adow2"}}' > "$d/origin.json"
+  rc=0
+  task > "$ws/out" 2>&1 || rc=$?
+  [[ $rc -ne 0 && $(<"$ws/out") != *STRANGER-BODY* ]] || fail "origin by a lookalike: rc=$rc"
+  new_pr_task b12c
+  echo '{"title":"T","body":"STRANGER-BODY","user":{"login":"stranger"},"head":{"ref":"feature/other"}}' > "$d/item.json"
+  rc=0
+  task > "$ws/out" 2>&1 || rc=$?
+  [[ $rc -ne 0 ]] || fail "pr by a stranger: rc=$rc"
+}
+
+b13_missing_origin_for_a_numbered_branch_fails() {
+  new_pr_task b13
+  rm "$d/origin.json"
+  jq -c '.head.ref="feature/issue-5-9"' "$d/item.json" > "$d/i" && mv "$d/i" "$d/item.json"
+  local rc=0
+  task > "$ws/out" 2>&1 || rc=$?
+  [[ $rc -ne 0 && $(<"$ws/out") != *'branch name does not name one'* ]] || fail "rc=$rc: $(<"$ws/out")"
+}
+
+b14_origin_thread_is_merged_and_filtered() {
+  new_pr_task b14
+  echo "[$(cm m3adow answer-to-bot 2026-01-01T00:00:02Z),$(cm stranger ORIGIN-EVIL 2026-01-01T00:00:03Z),\
+$(cm 'minion[bot]' question 2026-01-01T00:00:01Z)]" > "$d/origin-comments.json"
+  echo "[$(cm m3adow later 2026-01-01T00:00:04Z)]" > "$d/comments.json"
+  local out
+  out=$(task)
+  [[ $out == *question*answer-to-bot*later* && $out != *ORIGIN-EVIL* ]] || fail "thread: $out"
+}
+
 mkdir "$tmp/bin-fetch"
 cat > "$tmp/bin-fetch/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$GH_DIR/args.log"
 case $* in
+  *"${GH_FAIL_ON:-NOTHING}") exit 1 ;;
   *--paginate*--slurp*|*--slurp*--paginate*) echo '[[{"id":1}],[{"id":2}]]' ;;
   *'/pulls/34') jq -n --arg ref "$PR_REF" '{title:"The PR",body:"b",head:{ref:$ref}}' ;;
   *) echo '{"title":"Fix it","body":"b"}' ;;
@@ -772,7 +810,7 @@ run_fetch() {
   ws=$tmp/$1
   mkdir -p "$ws/gh"
   rc=0
-  env PATH="$tmp/bin-fetch:$PATH" GH_DIR="$ws/gh" GH_TOKEN=x GH_REPO=o/r N="$2" IS_PR="$3" PR_REF="${4-}" \
+  env PATH="$tmp/bin-fetch:$PATH" GH_DIR="$ws/gh" GH_TOKEN=x GH_REPO=o/r N="$2" IS_PR="$3" PR_REF="${4-}" GH_FAIL_ON="${5-}" \
     "$fetchthread" "$ws/d" > "$ws/stdout" 2>&1 || rc=$?
 }
 
@@ -786,7 +824,9 @@ f1_fetch_flattens_pages() {
 f2_fetch_pr_reads_origin_from_branch() {
   run_fetch f2 34 true feature/issue-5-9
   [[ $rc -eq 0 ]] || fail "rc=$rc: $(<"$ws/stdout")"
-  [[ -f $ws/d/reviews.json && -f $ws/d/review-comments.json && -f $ws/d/origin.json ]] || fail "files: $(ls "$ws/d")"
+  [[ -f $ws/d/reviews.json && -f $ws/d/review-comments.json && -f $ws/d/origin.json \
+    && -f $ws/d/origin-comments.json ]] || fail "files: $(ls "$ws/d")"
+  grep -q 'repos/o/r/issues/5/comments' "$ws/gh/args.log" || fail "origin thread not fetched"
   [[ $(jq -c . "$ws/d/reviews.json") == '[{"id":1},{"id":2}]' ]] || fail "reviews"
   grep -q 'repos/o/r/issues/5$' "$ws/gh/args.log" || fail "origin not fetched: $(<"$ws/gh/args.log")"
   local ref
@@ -794,9 +834,36 @@ f2_fetch_pr_reads_origin_from_branch() {
 feature/issue-6-1'; do
     run_fetch f2b 34 true "$ref"
     [[ $rc -eq 0 && ! -e $ws/d/origin.json ]] || fail "branch '$ref' accepted"
+    [[ ! -e $ws/d/origin-comments.json ]] || fail "origin thread for '$ref'"
     ! grep -q 'issues/[0-9]*$' "$ws/gh/args.log" || fail "fetched an issue for '$ref'"
     rm -rf "$ws"
   done
+}
+
+f3_failed_origin_fetch_fails_the_run() {
+  run_fetch f3 34 true feature/issue-5-9 'repos/o/r/issues/5'
+  [[ $rc -ne 0 ]] || fail "rc=0"
+  run_fetch f3b 34 true feature/issue-5-9 'repos/o/r/issues/5/comments'
+  [[ $rc -ne 0 ]] || fail "thread: rc=0"
+}
+
+w1_concurrency_queues() {
+  grep -qE '^  cancel-in-progress: false$' "$here/../../workflows/agent-issue.yaml" || fail "no cancel line"
+  grep -qE '^  queue: max$' "$here/../../workflows/agent-issue.yaml" || fail "no queue: max"
+}
+
+w2_thread_dir_is_deleted_after_the_task_is_built() {
+  local f="$here/../../workflows/agent-issue.yaml" a b
+  a=$(grep -n 'build-task.sh' "$f" | head -1 | cut -d: -f1 || true)
+  b=$(grep -n 'rm -rf "\$RUNNER_TEMP/thread"' "$f" | head -1 | cut -d: -f1 || true)
+  [[ -n $a && -n $b && $b -gt $a ]] || fail "build at '$a', removal at '$b'"
+}
+
+t5c_sanitize_html_comment_opener() {
+  printf 'a <!-- hidden\nb <!<!--- c <!-x- d\n' > "$tmp/t5c.in"
+  "$sanitize" "$tmp/t5c.in" "$tmp/t5c.out"
+  [[ $(<"$tmp/t5c.out") != *'<!--'* ]] || fail "opener kept: $(<"$tmp/t5c.out")"
+  [[ $(<"$tmp/t5c.out") == *'hidden'*'<!-x-'* ]] || fail "text lost"
 }
 
 new_pr() {
@@ -861,21 +928,26 @@ q2_pr_without_changes() {
 }
 
 q3_pr_must_be_open_bots_and_local() {
-  local kind filter
-  for kind in closed other fork gone; do
+  local kind filter before
+  for kind in closed other fork gone main nofeature numberless; do
     case $kind in
       closed) filter='.state="closed"' ;;
       other) filter='.user.login="stranger"' ;;
       fork) filter='.head.repo.full_name="evil/r"' ;;
       gone) filter='.head.repo=null' ;;
+      main) filter='.head.ref="main"' ;;
+      nofeature) filter='.head.ref="release/issue-5-9"' ;;
+      numberless) filter='.head.ref="feature/issue-5"' ;;
     esac
     new_pr "q3$kind"
     echo more >> repo/README.md
     pub_patch
     echo ok > out/summary.md
     pr_set "$filter"
+    before=$(git -C "$ws/remote.git" for-each-ref)
     run_pub IS_PR=true N=34
     [[ $rc -ne 0 ]] || fail "$kind: rc=0"
+    [[ $(git -C "$ws/remote.git" for-each-ref) == "$before" ]] || fail "$kind: remote changed"
     [[ $(ahead) -eq 1 ]] || fail "$kind: pushed"
     [[ $(body issue-comment) == *'Publishing failed.'* ]] || fail "$kind: no report: $(body issue-comment)"
     [[ $args != *'[pr] [create]'* ]] && no_label || fail "$kind: args: $args"
@@ -915,6 +987,40 @@ q5_other_push_failure_is_an_error() {
   no_label || fail "label touched"
 }
 
+q7_failed_reply_after_the_push_says_so() {
+  new_pr q7
+  echo more >> repo/README.md
+  pub_patch
+  echo ok > out/summary.md
+  run_pub IS_PR=true N=34 GH_FAIL='pr comment'
+  [[ $rc -ne 0 && $(ahead) -eq 2 ]] || fail "rc=$rc"
+  [[ $(body issue-comment) == *'Publishing failed.'*'already'*"$pbranch"* ]] || fail "comment: $(body issue-comment)"
+  new_pub q7b
+  echo more >> repo/README.md
+  pub_patch
+  echo ok > out/summary.md
+  run_pub GH_FAIL='pr create'
+  [[ $rc -ne 0 && $(body issue-comment) == *'already'*feature/issue-12-34* ]] || fail "issue: $(body issue-comment)"
+}
+
+q8_one_comment_stays_below_the_limit() {
+  new_pr q8
+  mkdir repo/.claude/d
+  local i pad
+  pad=$(head -c 85 /dev/zero | tr '\0' c)
+  for i in $(seq 60); do echo x > "repo/.claude/d/n$i$pad"; done
+  pub_patch
+  { printf 'SUMMARY-HEAD '; head -c 70000 /dev/zero | tr '\0' s; } > out/summary.md
+  { printf 'REVIEW-HEAD '; head -c 70000 /dev/zero | tr '\0' r; } > out/review.md
+  run_pub IS_PR=true N=34
+  [[ $rc -eq 0 ]] || fail "rc=$rc: $(<"$ws/stderr")"
+  local b
+  b=$(body pr-comment)
+  ((${#b} < 65536)) || fail "comment is ${#b} characters"
+  [[ $b == *'SUMMARY-HEAD'*'[cut'*'Review of the final version'*'REVIEW-HEAD'*'[cut'*'Model: '* ]] || fail "parts: ${b:0:300}"
+  [[ $b == '> [!WARNING]'* ]] || fail "warning"
+}
+
 q6_pr_check_comes_before_anything() {
   new_pr q6
   echo ok > out/summary.md
@@ -939,7 +1045,11 @@ tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   b11_body_cannot_forge_a_section f1_fetch_flattens_pages f2_fetch_pr_reads_origin_from_branch \
   q1_pr_follow_up q1b_pr_follow_up_warns_on_sensitive_paths q2_pr_without_changes \
   q3_pr_must_be_open_bots_and_local q4_branch_moved_during_the_run q5_other_push_failure_is_an_error \
-  q6_pr_check_comes_before_anything)
+  q6_pr_check_comes_before_anything q7_failed_reply_after_the_push_says_so \
+  q8_one_comment_stays_below_the_limit b12_foreign_item_or_origin_fails \
+  b13_missing_origin_for_a_numbered_branch_fails b14_origin_thread_is_merged_and_filtered \
+  f3_failed_origin_fetch_fails_the_run w1_concurrency_queues \
+  w2_thread_dir_is_deleted_after_the_task_is_built t5c_sanitize_html_comment_opener)
 
 for t in "${@:-${tests[@]}}"; do
   ("$t")

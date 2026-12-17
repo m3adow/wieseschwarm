@@ -17,7 +17,8 @@ if [[ ${IS_PR:-} == true ]]; then
   list "pulls/$N/comments" review-comments.json
   ref=$(jq -r '.head.ref // ""' "$dir/item.json")
   if [[ $ref =~ ^feature/issue-([0-9]+)-[0-9]+$ ]]; then
-    gh api "repos/$GH_REPO/issues/${BASH_REMATCH[1]}" > "$dir/origin.json" || rm -f "$dir/origin.json"
+    gh api "repos/$GH_REPO/issues/${BASH_REMATCH[1]}" > "$dir/origin.json"
+    list "issues/${BASH_REMATCH[1]}/comments" origin-comments.json
   fi
 else
   gh api "repos/$GH_REPO/issues/$N" > "$dir/item.json"
