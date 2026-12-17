@@ -32,7 +32,7 @@ concurrency:
 jobs:
   assess:
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
       pull-requests: read
@@ -80,7 +80,7 @@ jobs:
           opencode --version
       - name: Assess
         working-directory: repo
-        timeout-minutes: 12
+        timeout-minutes: 20
         env:
           OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
           OPENCODE_CONFIG: ${{ github.workspace }}/agent/.github/minion/opencode.json
