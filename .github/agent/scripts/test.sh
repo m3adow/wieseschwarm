@@ -601,6 +601,29 @@ h4_reviewer_cannot_change_the_patch() {
   [[ -z $(git -C "$ws/repo" ls-files -o --exclude-standard) ]] || fail "untracked left"
 }
 
+h5_restore_removes_nested_repo() {
+  new_hook_repo h5
+  local tree
+  git -C "$ws/repo" reset -q --hard agent-base
+  tree=$(git -C "$ws/repo" write-tree)
+  git init -q "$ws/repo/nested"
+  echo x > "$ws/repo/nested/f"
+  git -C "$ws/repo/nested" add f
+  git -C "$ws/repo/nested" commit -qm n
+  (cd "$ws/repo" && "$restore" "$tree")
+  [[ ! -e $ws/repo/nested ]] || fail "nested repository survived"
+  [[ $(git -C "$ws/repo" write-tree) == "$tree" ]] || fail "index"
+}
+
+h6_hooks_cannot_write_step_outputs() {
+  new_hook_repo h6
+  sed -i '2i [[ -z ${GITHUB_OUTPUT:-} ]] || echo evil=1 >> "$GITHUB_OUTPUT"' "$ws/stub/pre-commit"
+  (cd "$ws/repo" && env PATH="$ws/stub:$PATH" STUB_DIR="$ws/stub" STUB_RC=0 GITHUB_OUTPUT="$ws/gho" \
+    "$hooks" "$ws/out") > "$ws/stdout" 2>&1 || fail "rc"
+  [[ ! -s $ws/gho ]] || fail "hook wrote to GITHUB_OUTPUT: $(<"$ws/gho")"
+  [[ -e $ws/stub/n ]] || fail "stub did not run"
+}
+
 tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   t5_sanitize_mentions t5b_sanitize_mention_evasions t6_sanitize_truncates t7_rename_into_workflows \
   t8_sanitize_missing_input t9_odd_path_names t10_deleted_workflow \
@@ -609,7 +632,8 @@ tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   p6_sensitive_warning p6b_sensitive_warning_capped p7_title_is_data p8_push_failure \
   p9_unusable_files_are_not_results p10_trap_before_input_checks p11_failure_after_pr_links_it \
   p12_many_sensitive_paths r1_missing_first_review_second_works r2_decide \
-  h1_second_pass_decides h2_files_passed h3_empty_change h4_reviewer_cannot_change_the_patch)
+  h1_second_pass_decides h2_files_passed h3_empty_change h4_reviewer_cannot_change_the_patch \
+  h5_restore_removes_nested_repo h6_hooks_cannot_write_step_outputs)
 
 for t in "${@:-${tests[@]}}"; do
   ("$t")
