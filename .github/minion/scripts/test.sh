@@ -13,6 +13,7 @@ restore="$here/restore-tree.sh"
 reviews="$here/review.sh"
 buildtask="$here/build-task.sh"
 fetchthread="$here/fetch-thread.sh"
+reviewonly="$here/review-only.sh"
 config="$here/../opencode.json"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -1101,6 +1102,139 @@ q6_pr_check_comes_before_anything() {
   [[ $rc -ne 0 && $(body issue-comment) != *'The run failed before it finished'* ]] || fail "rc=$rc"
 }
 
+ro_case() {
+  local got
+  got=$(IS_PR=$1 COMMENT=$2 "$reviewonly")
+  [[ $got == "review_only=$3" ]] || fail "is_pr=$1 comment '$2': $got"
+}
+
+ro1_review_only_decision() {
+  ro_case true '/minion review' true
+  ro_case true $' \t\n/minion review \r\n\n' true
+  ro_case true $'/minion review\r\n' true
+  ro_case true '/minion review please' false
+  ro_case true '/minion Review' false
+  ro_case true '/minion review the README and fix it' false
+  ro_case true '/minion  review' false
+  ro_case true '/minionreview' false
+  ro_case true $'/minion review\nand fix it' false
+  ro_case true $'x\n/minion review' false
+  ro_case true '/minion' false
+  ro_case true '' false
+  ro_case false '/minion review' false
+  ro_case '' '/minion review' false
+  [[ $(IS_PR=true "$reviewonly") == review_only=false ]] || fail "unset comment"
+}
+
+rv_run() { run_pub IS_PR=true N=34 REVIEW_ONLY=true HAS_CHANGES= "$@"; }
+
+rv1_review_only_publishes_the_review_and_nothing_else() {
+  new_pr rv1
+  printf 'Finding one.\n' > out/review.md
+  rv_run
+  [[ $rc -eq 0 ]] || fail "rc=$rc: $(<"$ws/stderr")"
+  local b big small
+  b=$(body pr-comment)
+  big=$(jq -r '.agent["reader-big"].model' "$config")
+  small=$(jq -r .agent.reader.model "$config")
+  [[ $b == "Review of the whole pull request by $big."$'\n\nFinding one.\n'* ]] || fail "head: $b"
+  [[ $b == *$'\nNothing was changed. To have findings fixed, comment `/minion` and say which.\n'* ]] || fail "hint: $b"
+  [[ $b == *"Model: $big. [Run](https://example.invalid/run/1)"* && $b != *"$small"* ]] || fail "footer: $b"
+  [[ $(ahead) -eq 1 && $(grep -c '^ARGS: \[pr\] \[comment\]' "$ws/gh/args.log") -eq 1 ]] || fail "calls: $args"
+  [[ $(grep -c '^ARGS:' "$ws/gh/args.log") -eq 2 && $args != *users/* && $args != *'[pr] [create]'* ]] || fail "calls: $args"
+  no_label || fail "label touched: $args"
+}
+
+rv2_missing_or_blank_review_is_no_result() {
+  new_pr rv2
+  rv_run
+  [[ $rc -eq 0 && $(body pr-comment) == 'The review produced no result. [Run](https://example.invalid/run/1)' ]] \
+    || fail "missing: $(body pr-comment)"
+  new_pr rv2b
+  printf ' \n\t\n' > out/review.md
+  rv_run
+  [[ $(body pr-comment) == 'The review produced no result.'* && $(body pr-comment) != *'Nothing was changed'* ]] \
+    || fail "blank: $(body pr-comment)"
+  no_label || fail "label touched: $args"
+}
+
+rv3_failed_job_is_no_result_and_not_nothing_published() {
+  new_pr rv3
+  echo 'Half a review.' > out/review.md
+  rv_run WORK_RESULT=failure
+  local b
+  b=$(body pr-comment)
+  [[ $rc -eq 0 && $b == 'The review produced no result.'* ]] || fail "rc=$rc: $b"
+  [[ $b != *'Half a review'* && $b != *'nothing was published'* && $b != *'Nothing was changed'* ]] || fail "text: $b"
+  [[ $(body issue-comment) == '' ]] || fail "second comment"
+  no_label || fail "label touched: $args"
+}
+
+rv4_closed_pull_request_is_refused() {
+  new_pr rv4
+  echo 'Finding.' > out/review.md
+  pr_set '.state="closed"'
+  rv_run
+  [[ $rc -ne 0 && $(body pr-comment) == '' && $(body issue-comment) == *'Publishing failed.'* ]] \
+    || fail "rc=$rc: $(body issue-comment)"
+  no_label || fail "label touched: $args"
+}
+
+rv5_review_is_sanitized_cut_and_fences_closed() {
+  new_pr rv5
+  printf '%s\n' '```' 'ping @octocat' > out/review.md
+  rv_run
+  [[ $(body pr-comment) != *'@octocat'* && $(body pr-comment) == *$'\n```\n\nNothing was changed'* ]] \
+    || fail "fence or mention: $(body pr-comment)"
+  new_pr rv5b
+  { echo '```'; head -c 70000 /dev/zero | tr '\0' x; } > out/review.md
+  rv_run
+  local size
+  size=$(wc -c < "$ws/gh/pr-comment.body")
+  [[ $size -lt 65536 && $(body pr-comment) == *'Nothing was changed'* ]] || fail "size $size"
+}
+
+hint="Comment \`/minion review\` for a second look by the bigger model."
+
+hn1_normal_run_names_the_small_model_and_the_hint() {
+  new_pub hn1
+  echo more >> repo/README.md
+  pub_patch
+  echo ok > out/summary.md
+  echo 'Looks fine.' > out/review.md
+  run_pub
+  [[ $(body pr-comment) == "Review of the final version by $(jq -r .agent.reader.model "$config"). $hint"$'\n\nLooks fine.'* ]] \
+    || fail "issue run: $(body pr-comment)"
+  new_pr hn1b
+  echo more >> repo/README.md
+  pub_patch
+  echo ok > out/summary.md
+  echo 'Looks fine.' > out/review.md
+  run_pub IS_PR=true N=34
+  [[ $(body pr-comment) == *"Review of the final version by $(jq -r .agent.reader.model "$config"). $hint"$'\n\nLooks fine.'* ]] \
+    || fail "pr run: $(body pr-comment)"
+}
+
+hn2_no_review_has_no_hint() {
+  new_pub hn2
+  echo more >> repo/README.md
+  pub_patch
+  echo ok > out/summary.md
+  run_pub
+  [[ $(body pr-comment) == *'The final review produced no result.'* && $(body pr-comment) != *'/minion review'* ]] \
+    || fail "$(body pr-comment)"
+}
+
+m1_agents_and_models() {
+  local a b
+  a=$(jq -c '.agent | {w: .worker.model, r: .reader.model, rv: .reader.variant, wv: .worker.variant}' "$config")
+  [[ $a == '{"w":"openrouter/deepseek/deepseek-v4.1-flash-1214","r":"openrouter/deepseek/deepseek-v4.1-flash-1214","rv":"max","wv":"max"}' ]] \
+    || fail "small: $a"
+  [[ $(jq -c '.agent["reader-big"] | [.model, .variant]' "$config") == '["openrouter/openai/gpt-6.1-sol","max"]' ]] || fail "big"
+  [[ $(jq -c '.agent.reader | del(.model)' "$config") == $(jq -c '.agent["reader-big"] | del(.model)' "$config") ]] \
+    || fail "reader-big differs from reader beyond the model"
+}
+
 tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   t5_sanitize_mentions t5b_sanitize_mention_evasions t6_sanitize_truncates t7_rename_into_workflows \
   t8_sanitize_missing_input t9_odd_path_names t10_deleted_workflow \
@@ -1124,7 +1258,11 @@ tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   q8_one_comment_stays_below_the_limit b12_foreign_item_or_origin_fails \
   b13_missing_origin_for_a_numbered_branch_fails b14_origin_thread_is_merged_and_filtered \
   f3_failed_origin_fetch_fails_the_run w1_concurrency_queues \
-  w2_thread_dir_is_deleted_after_the_task_is_built t5c_sanitize_html_comment_opener)
+  w2_thread_dir_is_deleted_after_the_task_is_built t5c_sanitize_html_comment_opener \
+  ro1_review_only_decision rv1_review_only_publishes_the_review_and_nothing_else \
+  rv2_missing_or_blank_review_is_no_result rv3_failed_job_is_no_result_and_not_nothing_published \
+  rv4_closed_pull_request_is_refused rv5_review_is_sanitized_cut_and_fences_closed \
+  hn1_normal_run_names_the_small_model_and_the_hint hn2_no_review_has_no_hint m1_agents_and_models)
 
 for t in "${@:-${tests[@]}}"; do
   ("$t")
