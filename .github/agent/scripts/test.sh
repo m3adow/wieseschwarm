@@ -7,6 +7,9 @@ unset "${!GIT_@}"
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 apply="$here/apply-patch.sh"
 sanitize="$here/sanitize.sh"
+publish="$here/publish-issue.sh"
+hooks="$here/run-hooks.sh"
+config="$here/../opencode.json"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -195,10 +198,274 @@ t13_diff_failure_fails_closed() {
   [[ -z $out ]] || fail "stdout: $out"
 }
 
+mkdir "$tmp/bin"
+cat > "$tmp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+{ printf 'ARGS:'; printf ' [%s]' "$@"; printf '\n'; } >> "$GH_DIR/args.log"
+prev=''
+for a in "$@"; do
+  if [[ $prev == --body-file ]]; then
+    { if [[ $a == - ]]; then cat; else cat "$a"; fi; } >> "$GH_DIR/$1-$2.body"
+  fi
+  prev=$a
+done
+case $1 in
+  api) echo 4242 ;;
+  pr) [[ $2 == create ]] && echo https://example.invalid/pull/7 ;;
+esac
+exit 0
+STUB
+chmod +x "$tmp/bin/gh"
+
+new_pub() {
+  ws=$tmp/$1
+  mkdir -p "$ws/out" "$ws/gh"
+  git init -q --bare "$ws/remote.git"
+  git clone -q "$ws/remote.git" "$ws/repo" 2>/dev/null
+  cd "$ws/repo"
+  git config user.email test@example.invalid
+  git config user.name test
+  mkdir .claude
+  echo hi > README.md
+  echo '{}' > .claude/settings.json
+  git add -A
+  git commit -qm init
+  git push -q origin HEAD:refs/heads/main
+  git switch -q --detach HEAD
+  cd "$ws"
+}
+
+pub_patch() {
+  (cd "$ws/repo" && git add -A && git diff --cached --binary HEAD > "$ws/out/change.patch" \
+    && git reset -q --hard HEAD && git clean -fdq)
+}
+
+run_pub() {
+  rc=0
+  (cd "$ws" && env PATH="$tmp/bin:$PATH" GH_DIR="$ws/gh" GH_TOKEN=x GH_REPO=o/r APP_SLUG=minion N=12 \
+    TITLE='Fix the thing' OWNER=m3adow RUN_URL=https://example.invalid/run/1 RUN_NUMBER=34 \
+    HAS_CHANGES=true WORK_RESULT=success "$@" "$publish") > "$ws/stdout" 2> "$ws/stderr" || rc=$?
+  args=$(cat "$ws/gh/args.log" 2>/dev/null || true)
+  branch=feature/issue-12-34
+}
+
+has_branch() { git -C "$ws/remote.git" rev-parse -q --verify "refs/heads/$branch" > /dev/null; }
+
+body() { cat "$ws/gh/$1.body" 2> /dev/null || true; }
+
+p1_good_run() {
+  new_pub p1
+  echo more >> repo/README.md
+  echo new > repo/new.txt
+  pub_patch
+  echo 'Changed README and added new.txt.' > out/summary.md
+  printf 'Looks fine.\n' > out/review.md
+  run_pub
+  [[ $rc -eq 0 ]] || fail "rc=$rc: $(<"$ws/stderr")"
+  has_branch || fail "no branch"
+  [[ $(git -C "$ws/remote.git" diff --name-only main "$branch") == $'README.md\nnew.txt' ]] || fail "files"
+  [[ $(git -C "$ws/remote.git" log -1 --format='%an <%ae>' "$branch") == \
+    'minion[bot] <4242+minion[bot]@users.noreply.github.com>' ]] || fail "author"
+  [[ $args == *'[pr] [create] '* && $args == *'[--title] [Fix the thing]'* ]] || fail "title: $args"
+  [[ $args == *'[--reviewer] [m3adow]'* && $args == *'[--head] [feature/issue-12-34]'* ]] || fail "args"
+  [[ $args == *'[api] [users/minion%5Bbot%5D]'* ]] || fail "id lookup"
+  [[ $(git -C "$ws/remote.git" log -1 --format=%s "$branch") == 'Fix the thing (#12)' ]] || fail "subject"
+  local b
+  b=$(body pr-create)
+  [[ $b == *'Changed README and added new.txt.'* && $b == *'Closes #12'* ]] || fail "body: $b"
+  [[ $b == *"$(jq -r .agent.worker.model "$config")"* && $b == *https://example.invalid/run/1* ]] || fail "footer"
+  [[ $b != *WARNING* ]] || fail "unexpected warning"
+  b=$(body pr-comment)
+  [[ $b == "Review of the final version by $(jq -r .agent.reader.model "$config")."* && $b == *'Looks fine.'* ]] \
+    || fail "review: $b"
+  [[ $args == *'[issue] [edit] [12] [--remove-label] [minion]'* ]] || fail "label"
+}
+
+p2_work_failed_hides_draft() {
+  new_pub p2
+  echo more >> repo/README.md
+  pub_patch
+  echo 'DRAFT-SECRET-TEXT' > out/summary.md
+  run_pub WORK_RESULT=failure
+  [[ $rc -eq 0 ]] || fail "rc=$rc"
+  [[ $(body issue-comment) == *'The run failed before it finished; nothing was published.'* ]] || fail "comment"
+  [[ $(body issue-comment) == *https://example.invalid/run/1* ]] || fail "run link"
+  [[ $args != *DRAFT-SECRET-TEXT* && $(body issue-comment) != *DRAFT-SECRET-TEXT* ]] || fail "draft leaked"
+  has_branch && fail "pushed"
+  [[ $args == *'[--remove-label] [minion]'* ]] || fail "label"
+}
+
+p3_no_changes() {
+  new_pub p3
+  echo 'Nothing to do, because it exists.' > out/summary.md
+  run_pub HAS_CHANGES=false
+  [[ $rc -eq 0 ]] || fail "rc=$rc"
+  [[ $(body issue-comment) == *'Nothing to do, because it exists.'* ]] || fail "summary comment"
+  has_branch && fail "pushed"
+  [[ $args != *'pr create'* && $args == *'[--remove-label] [minion]'* ]] || fail "args"
+}
+
+p4_workflow_refused() {
+  new_pub p4
+  mkdir -p repo/.github/workflows
+  echo x: 1 > repo/.github/workflows/x.yaml
+  pub_patch
+  echo ok > out/summary.md
+  run_pub
+  [[ $rc -eq 0 ]] || fail "rc=$rc"
+  [[ $(body issue-comment) == *'workflow files, which the agent may not change'* ]] \
+    || fail "comment: $(body issue-comment)"
+  has_branch && fail "pushed"
+  [[ $args == *'[--remove-label] [minion]'* && $args != *'pr create'* ]] || fail "args"
+}
+
+p5_missing_review() {
+  new_pub p5
+  echo more >> repo/README.md
+  pub_patch
+  echo ok > out/summary.md
+  run_pub
+  [[ $rc -eq 0 ]] || fail "rc=$rc"
+  [[ $(body pr-comment) == *'The final review produced no result.'* \
+    && $(body pr-comment) == *https://example.invalid/run/1* ]] || fail "comment: $(body pr-comment)"
+  [[ $(body pr-comment) != *'Review of the final version'* ]] || fail "claimed a review"
+}
+
+p6_sensitive_warning() {
+  new_pub p6
+  echo '{"a":1}' > repo/.claude/settings.json
+  echo x > repo/.claude/@octocat.md
+  pub_patch
+  echo ok > out/summary.md
+  echo r > out/review.md
+  run_pub
+  [[ $rc -eq 0 ]] || fail "rc=$rc"
+  local b
+  b=$(body pr-create)
+  [[ $b == '> [!WARNING]'* && $b == *'files that run code or steer automation'* ]] || fail "no warning: $b"
+  [[ $b == *'> - `.claude/settings.json`'* ]] || fail "path missing: $b"
+  [[ $b != *'@octocat'* && $b == *octocat* ]] || fail "mention not neutralised: $b"
+  [[ $b == *'> [!WARNING]'*ok*'Closes #12'* ]] || fail "order"
+}
+
+p6b_sensitive_warning_capped() {
+  new_pub p6b
+  mkdir repo/.claude/d
+  local i pad
+  pad=$(head -c 150 /dev/zero | tr '\0' a)
+  for i in $(seq 120); do echo x > "repo/.claude/d/$(printf 'n%03d' "$i")$pad"; done
+  pub_patch
+  head -c 70000 /dev/zero | tr '\0' s > out/summary.md
+  echo r > out/review.md
+  run_pub
+  [[ $rc -eq 0 ]] || fail "rc=$rc: $(<"$ws/stderr")"
+  local b
+  b=$(body pr-create)
+  [[ $b == *'and 70 more'* && $b != *n051* && $b == *n050* ]] || fail "cap"
+  ((${#b} < 65536)) || fail "body is ${#b} characters"
+}
+
+p7_title_is_data() {
+  new_pub p7
+  echo more >> repo/README.md
+  pub_patch
+  echo ok > out/summary.md
+  echo r > out/review.md
+  local t='$(touch pwned) `touch pwned2` "q" '"'s \\"
+  run_pub TITLE="$t"
+  [[ $rc -eq 0 ]] || fail "rc=$rc"
+  [[ ! -e $ws/pwned && ! -e $ws/repo/pwned && ! -e $ws/pwned2 && ! -e $ws/repo/pwned2 ]] || fail "executed"
+  [[ $args == *"[--title] [$t]"* ]] || fail "title not literal: $args"
+  [[ $(git -C "$ws/remote.git" log -1 --format=%s "$branch") == "$t (#12)" ]] || fail "subject"
+}
+
+p8_push_failure() {
+  new_pub p8
+  echo more >> repo/README.md
+  pub_patch
+  echo ok > out/summary.md
+  git -C repo remote set-url origin "$ws/nonexistent.git"
+  run_pub
+  [[ $rc -ne 0 ]] || fail "rc=0"
+  [[ $(body issue-comment) == *'Publishing failed.'* && $(body issue-comment) == *https://example.invalid/run/1* ]] \
+    || fail "comment: $(body issue-comment)"
+  [[ $args == *'[--remove-label] [minion]'* && $args != *'pr create'* ]] || fail "args"
+}
+
+new_hook_repo() {
+  ws=$tmp/$1
+  mkdir -p "$ws/out" "$ws/stub"
+  cd "$ws"
+  git init -q repo
+  cd repo
+  git config user.email test@example.invalid
+  git config user.name test
+  echo broken > fix.txt
+  echo x > gone.txt
+  git add -A
+  git commit -qm init
+  git tag agent-base
+  echo hi > "a b.txt"
+  git rm -q gone.txt
+  echo broken2 > fix.txt
+  cat > "$ws/stub/pre-commit" <<'STUB'
+#!/usr/bin/env bash
+n=$(cat "$STUB_DIR/n" 2>/dev/null || echo 0)
+echo $((n + 1)) > "$STUB_DIR/n"
+printf '%s\0' "$@" > "$STUB_DIR/args.$((n + 1))"
+echo "stub output $((n + 1))"
+if [[ $(cat fix.txt) != fixed ]]; then echo fixed > fix.txt; exit 1; fi
+exit "$STUB_RC"
+STUB
+  chmod +x "$ws/stub/pre-commit"
+}
+
+run_hooks() {
+  rc=0
+  (cd "$ws/repo" && env PATH="$ws/stub:$PATH" STUB_DIR="$ws/stub" STUB_RC="$1" "$hooks" "$ws/out") \
+    > /dev/null 2>&1 || rc=$?
+}
+
+h1_second_pass_decides() {
+  new_hook_repo h1
+  run_hooks 0
+  [[ $rc -eq 0 && $(cat "$ws/out/precommit.rc") == 0 ]] || fail "rc=$rc rcfile=$(cat "$ws/out/precommit.rc")"
+  [[ $(git -C "$ws/repo" show :fix.txt) == fixed ]] || fail "fix not staged"
+  [[ -z $(git -C "$ws/repo" status --porcelain | grep -v '^[MARD] ') ]] \
+    || fail "unstaged leftovers: $(git -C "$ws/repo" status --porcelain)"
+  [[ $(cat "$ws/out/precommit.txt") == stub* ]] || fail "precommit.txt"
+  new_hook_repo h1b
+  run_hooks 1
+  [[ $rc -eq 0 && $(cat "$ws/out/precommit.rc") == 1 ]] || fail "failing second pass: $(cat "$ws/out/precommit.rc")"
+}
+
+h2_files_passed() {
+  new_hook_repo h2
+  run_hooks 0
+  local files f seen=0
+  mapfile -d '' files < "$ws/stub/args.1"
+  for f in "${files[@]}"; do [[ $f == 'a b.txt' ]] && seen=1; done
+  ((seen)) || fail "name with spaces was split: ${files[*]}"
+  [[ " ${files[*]} " == *' fix.txt '* ]] || fail "files: ${files[*]}"
+  [[ " ${files[*]} " != *gone.txt* ]] || fail "deleted file passed"
+}
+
+h3_empty_change() {
+  new_hook_repo h3
+  git -C "$ws/repo" reset -q --hard agent-base
+  git -C "$ws/repo" clean -fdq
+  run_hooks 1
+  [[ $rc -eq 0 && $(cat "$ws/out/precommit.rc") == 0 ]] || fail "rc file"
+  [[ ! -e $ws/stub/n ]] || fail "pre-commit was called"
+}
+
 for t in t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   t5_sanitize_mentions t5b_sanitize_mention_evasions t6_sanitize_truncates t7_rename_into_workflows \
   t8_sanitize_missing_input t9_odd_path_names t10_deleted_workflow \
-  t11_binary_mode_symlink t12_write_through_symlink t13_diff_failure_fails_closed; do
+  t11_binary_mode_symlink t12_write_through_symlink t13_diff_failure_fails_closed \
+  p1_good_run p2_work_failed_hides_draft p3_no_changes p4_workflow_refused p5_missing_review \
+  p6_sensitive_warning p6b_sensitive_warning_capped p7_title_is_data p8_push_failure \
+  h1_second_pass_decides h2_files_passed h3_empty_change; do
   ("$t")
   echo "ok $t"
 done
