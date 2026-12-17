@@ -35,7 +35,7 @@ concurrency:
 jobs:
   work:
     runs-on: ubuntu-26.04
-    timeout-minutes: 90
+    timeout-minutes: 100
     permissions:
       contents: read
       issues: read
@@ -106,7 +106,7 @@ jobs:
       - name: Review
         if: steps.hooks.outputs.nonempty == 'true'
         working-directory: repo
-        timeout-minutes: 15
+        timeout-minutes: 20
         env:
           OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
         run: opencode run --agent reader "$(cat "$PROMPTS/reviewer.md")" < /dev/null
@@ -139,7 +139,7 @@ jobs:
         id: review2
         if: steps.decide.outputs.fix == 'true'
         working-directory: repo
-        timeout-minutes: 15
+        timeout-minutes: 20
         continue-on-error: true
         env:
           OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
