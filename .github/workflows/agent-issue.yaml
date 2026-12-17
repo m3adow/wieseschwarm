@@ -24,6 +24,8 @@ permissions: {}
 
 env:
   OPENCODE_VERSION: "1.19.6"
+  BOT: m3adows-ll-minion[bot]
+  IS_PR: ${{ github.event.issue.pull_request && 'true' || 'false' }}
 
 concurrency:
   group: agent-issue-${{ github.repository }}-${{ inputs.issue_number }}
@@ -35,6 +37,8 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: read
+      issues: read
+      pull-requests: read
     outputs:
       base_sha: ${{ steps.prepare.outputs.base_sha }}
       has_changes: ${{ steps.patch.outputs.has_changes }}
@@ -46,6 +50,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: repo
+          fetch-depth: 0
+          ref: ${{ env.IS_PR == 'true' && format('refs/pull/{0}/head', inputs.issue_number) || '' }}
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
@@ -66,15 +72,21 @@ jobs:
         id: prepare
         working-directory: repo
         env:
-          TITLE: ${{ github.event.issue.title }}
-          BODY: ${{ github.event.issue.body }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          N: ${{ inputs.issue_number }}
+          OWNER: ${{ github.repository_owner }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          COMMENT: ${{ github.event.comment.body }}
         run: |
           echo "base_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           git tag agent-base
+          git tag pr-base "$(git merge-base HEAD "origin/$DEFAULT_BRANCH")"
           git switch -c agent/work
           mkdir agent-out
           echo "agent-out/" >> .git/info/exclude
-          printf '# %s\n\n%s\n' "$TITLE" "$BODY" > agent-out/task.md
+          "$SCRIPTS/fetch-thread.sh" "$RUNNER_TEMP/thread"
+          "$SCRIPTS/build-task.sh" "$RUNNER_TEMP/thread" > agent-out/task.md
       - name: Work
         working-directory: repo
         timeout-minutes: 25
@@ -209,5 +221,5 @@ jobs:
         run: |
           rc=0
           gh issue comment "$N" --body "Publishing failed. [Run]($RUN_URL)" || rc=$?
-          gh issue edit "$N" --remove-label minion
+          [[ $IS_PR == true ]] || gh issue edit "$N" --remove-label minion
           exit "$rc"
