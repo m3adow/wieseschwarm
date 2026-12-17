@@ -4,4 +4,4 @@ set -euo pipefail
 
 git read-tree "${1:?usage: restore-tree.sh <tree>}"
 git restore --worktree .
-git clean -fdq
+git clean -ffdq

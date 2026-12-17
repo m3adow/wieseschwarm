@@ -18,7 +18,7 @@ pass() {
   local stage r
   for stage in pre-commit pre-push; do
     r=0
-    pre-commit run --hook-stage "$stage" --files "${files[@]}" >> "$out/precommit.txt" 2>&1 || r=$?
+    env -u GITHUB_OUTPUT pre-commit run --hook-stage "$stage" --files "${files[@]}" >> "$out/precommit.txt" 2>&1 || r=$?
     ((rc)) || rc=$r
   done
 }

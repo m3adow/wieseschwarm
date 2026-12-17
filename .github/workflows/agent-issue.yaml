@@ -207,5 +207,7 @@ jobs:
           N: ${{ inputs.issue_number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          gh issue comment "$N" --body "Publishing failed. [Run]($RUN_URL)"
+          rc=0
+          gh issue comment "$N" --body "Publishing failed. [Run]($RUN_URL)" || rc=$?
           gh issue edit "$N" --remove-label minion
+          exit "$rc"
