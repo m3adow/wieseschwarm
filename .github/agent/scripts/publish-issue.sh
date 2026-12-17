@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Usage: publish-issue.sh   (in the workspace root: repo/ at the base, out/ the artifact)
 # env: GH_TOKEN GH_REPO APP_SLUG N TITLE OWNER RUN_URL RUN_NUMBER HAS_CHANGES WORK_RESULT
-# IS_PR=true: N is a pull request of the bot; push to its branch
 set -euo pipefail
 
 tmp=$(mktemp -d)
 pr=''
+on_branch=''
 
 on_exit() {
   local rc=$?
@@ -14,6 +14,7 @@ on_exit() {
   trap - EXIT
   {
     printf 'Publishing failed. [Run](%s)\n' "${RUN_URL:-}"
+    [[ -z $on_branch ]] || printf '\nThe change is already on the branch %s.\n' "$on_branch"
     [[ -z $pr ]] || printf '\nPull request: %s\n' "$pr"
   } | gh issue comment "${N:-}" --body-file - > /dev/null || true
   [[ ${IS_PR:-} == true ]] || gh issue edit "${N:-}" --remove-label minion > /dev/null || true
@@ -33,7 +34,7 @@ if [[ ${IS_PR:-} == true ]]; then
   jq -e --arg bot "$APP_SLUG[bot]" --arg repo "$GH_REPO" '
     .state == "open" and .user.login == $bot
     and (.head.repo.full_name // "" | ascii_downcase) == ($repo | ascii_downcase)
-    and (.head.ref // "" | length > 0)' "$tmp/pr.json" > /dev/null \
+    and (.head.ref // "" | test("^feature/issue-[0-9]+-[0-9]+$"))' "$tmp/pr.json" > /dev/null \
     || { echo "PR #$N is not an open pull request of this bot from this repository" >&2; exit 1; }
   head_ref=$(jq -r .head.ref "$tmp/pr.json")
 fi
@@ -81,16 +82,21 @@ commit() {
 
 if [[ ${IS_PR:-} == true ]]; then
   commit "Follow up on #$N"
-  # a "! ... [rejected]" status line is the expected race; other failures are errors
   if ! pushed=$(LC_ALL=C git push --porcelain origin "HEAD:refs/heads/$head_ref"); then
     grep -Eq $'^!\t[^\t]*\t\\[rejected\\]' <<< "$pushed" || exit 1
     stop_with "The branch changed while I was working. Send the comment again."
   fi
+  on_branch=$head_ref
 else
   commit "$TITLE (#$N)"
   git push -q origin "$branch"
+  on_branch=$branch
 fi
 cd "$work"
+
+cut_to() {
+  perl -CS -0777 -e '$n = shift; $_ = <STDIN>; $_ = substr($_, 0, $n) . "\n\n[cut: too long for one comment]\n" if length > $n; print' "$1"
+}
 
 review_comment() {
   if usable out/review.md && "$here/sanitize.sh" out/review.md "$tmp/review.md"; then
@@ -114,7 +120,7 @@ review_comment() {
   footer=$(printf '<sub>Model: %s. [Run](%s)</sub>' "$(jq -r .agent.worker.model "$config")" "$RUN_URL")
   if [[ ${IS_PR:-} == true ]]; then
     review_comment
-    printf '%s\n\n%s\n%s\n' "$(cat "$tmp/summary.md")" "$(cat "$tmp/c.md")" "$footer"
+    printf '%s\n\n%s\n%s\n' "$(cut_to 30000 < "$tmp/summary.md")" "$(cut_to 25000 < "$tmp/c.md")" "$footer"
   else
     printf 'Closes #%s\n\n%s\n\n' "$N" "$footer"
     cat "$tmp/summary.md"

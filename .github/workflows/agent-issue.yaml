@@ -30,6 +30,7 @@ env:
 concurrency:
   group: agent-issue-${{ github.repository }}-${{ inputs.issue_number }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   work:
@@ -87,6 +88,7 @@ jobs:
           echo "agent-out/" >> .git/info/exclude
           "$SCRIPTS/fetch-thread.sh" "$RUNNER_TEMP/thread"
           "$SCRIPTS/build-task.sh" "$RUNNER_TEMP/thread" > agent-out/task.md
+          rm -rf "$RUNNER_TEMP/thread"
       - name: Work
         working-directory: repo
         timeout-minutes: 25
