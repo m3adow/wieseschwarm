@@ -9,6 +9,8 @@ apply="$here/apply-patch.sh"
 sanitize="$here/sanitize.sh"
 publish="$here/publish-issue.sh"
 hooks="$here/run-hooks.sh"
+restore="$here/restore-tree.sh"
+reviews="$here/review.sh"
 config="$here/../opencode.json"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -209,6 +211,7 @@ for a in "$@"; do
   fi
   prev=$a
 done
+[[ -n ${GH_FAIL:-} && "$1 $2" == "$GH_FAIL" ]] && exit 1
 case $1 in
   api) echo 4242 ;;
   pr) [[ $2 == create ]] && echo https://example.invalid/pull/7 ;;
@@ -272,7 +275,7 @@ p1_good_run() {
   [[ $(git -C "$ws/remote.git" log -1 --format=%s "$branch") == 'Fix the thing (#12)' ]] || fail "subject"
   local b
   b=$(body pr-create)
-  [[ $b == *'Changed README and added new.txt.'* && $b == *'Closes #12'* ]] || fail "body: $b"
+  [[ $b == *'Closes #12'*'Model: '*'Changed README and added new.txt.'* ]] || fail "body order: $b"
   [[ $b == *"$(jq -r .agent.worker.model "$config")"* && $b == *https://example.invalid/run/1* ]] || fail "footer"
   [[ $b != *WARNING* ]] || fail "unexpected warning"
   b=$(body pr-comment)
@@ -292,7 +295,7 @@ p2_work_failed_hides_draft() {
   [[ $(body issue-comment) == *https://example.invalid/run/1* ]] || fail "run link"
   [[ $args != *DRAFT-SECRET-TEXT* && $(body issue-comment) != *DRAFT-SECRET-TEXT* ]] || fail "draft leaked"
   has_branch && fail "pushed"
-  [[ $args == *'[--remove-label] [minion]'* ]] || fail "label"
+  [[ $args != *'[pr] [create]'* && $args == *'[--remove-label] [minion]'* ]] || fail "args"
 }
 
 p3_no_changes() {
@@ -302,7 +305,7 @@ p3_no_changes() {
   [[ $rc -eq 0 ]] || fail "rc=$rc"
   [[ $(body issue-comment) == *'Nothing to do, because it exists.'* ]] || fail "summary comment"
   has_branch && fail "pushed"
-  [[ $args != *'pr create'* && $args == *'[--remove-label] [minion]'* ]] || fail "args"
+  [[ $args != *'[pr] [create]'* && $args == *'[--remove-label] [minion]'* ]] || fail "args"
 }
 
 p4_workflow_refused() {
@@ -316,7 +319,7 @@ p4_workflow_refused() {
   [[ $(body issue-comment) == *'workflow files, which the agent may not change'* ]] \
     || fail "comment: $(body issue-comment)"
   has_branch && fail "pushed"
-  [[ $args == *'[--remove-label] [minion]'* && $args != *'pr create'* ]] || fail "args"
+  [[ $args == *'[--remove-label] [minion]'* && $args != *'[pr] [create]'* ]] || fail "args"
 }
 
 p5_missing_review() {
@@ -345,7 +348,7 @@ p6_sensitive_warning() {
   [[ $b == '> [!WARNING]'* && $b == *'files that run code or steer automation'* ]] || fail "no warning: $b"
   [[ $b == *'> - `.claude/settings.json`'* ]] || fail "path missing: $b"
   [[ $b != *'@octocat'* && $b == *octocat* ]] || fail "mention not neutralised: $b"
-  [[ $b == *'> [!WARNING]'*ok*'Closes #12'* ]] || fail "order"
+  [[ $b == *'> [!WARNING]'*'Closes #12'*ok* ]] || fail "order"
 }
 
 p6b_sensitive_warning_capped() {
@@ -389,7 +392,7 @@ p8_push_failure() {
   [[ $rc -ne 0 ]] || fail "rc=0"
   [[ $(body issue-comment) == *'Publishing failed.'* && $(body issue-comment) == *https://example.invalid/run/1* ]] \
     || fail "comment: $(body issue-comment)"
-  [[ $args == *'[--remove-label] [minion]'* && $args != *'pr create'* ]] || fail "args"
+  [[ $args == *'[--remove-label] [minion]'* && $args != *'[pr] [create]'* ]] || fail "args"
 }
 
 new_hook_repo() {
@@ -423,7 +426,7 @@ STUB
 run_hooks() {
   rc=0
   (cd "$ws/repo" && env PATH="$ws/stub:$PATH" STUB_DIR="$ws/stub" STUB_RC="$1" "$hooks" "$ws/out") \
-    > /dev/null 2>&1 || rc=$?
+    > "$ws/stdout" 2>&1 || rc=$?
 }
 
 h1_second_pass_decides() {
@@ -434,6 +437,7 @@ h1_second_pass_decides() {
   [[ -z $(git -C "$ws/repo" status --porcelain | grep -v '^[MARD] ') ]] \
     || fail "unstaged leftovers: $(git -C "$ws/repo" status --porcelain)"
   [[ $(cat "$ws/out/precommit.txt") == stub* ]] || fail "precommit.txt"
+  grep -qx 'nonempty=true' "$ws/stdout" || fail "nonempty: $(<"$ws/stdout")"
   new_hook_repo h1b
   run_hooks 1
   [[ $rc -eq 0 && $(cat "$ws/out/precommit.rc") == 1 ]] || fail "failing second pass: $(cat "$ws/out/precommit.rc")"
@@ -457,15 +461,157 @@ h3_empty_change() {
   run_hooks 1
   [[ $rc -eq 0 && $(cat "$ws/out/precommit.rc") == 0 ]] || fail "rc file"
   [[ ! -e $ws/stub/n ]] || fail "pre-commit was called"
+  grep -qx 'nonempty=false' "$ws/stdout" || fail "nonempty: $(<"$ws/stdout")"
 }
 
-for t in t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
+p9_unusable_files_are_not_results() {
+  local kind
+  for kind in dir link blank; do
+    new_pub "p9$kind"
+    echo more >> repo/README.md
+    pub_patch
+    echo ok > out/summary.md
+    case $kind in
+      dir) mkdir out/review.md ;;
+      link) echo 'No findings.' > "$ws/target"; ln -s "$ws/target" out/review.md ;;
+      blank) printf ' \n\t\n' > out/review.md ;;
+    esac
+    run_pub
+    [[ $rc -eq 0 ]] || fail "$kind: rc=$rc: $(<"$ws/stderr")"
+    [[ $(body pr-comment) == *'The final review produced no result.'* ]] || fail "$kind: $(body pr-comment)"
+    [[ $(body pr-comment) != *'No findings.'* ]] || fail "$kind: followed the link"
+    new_pub "p9s$kind"
+    echo more >> repo/README.md
+    pub_patch
+    echo r > out/review.md
+    case $kind in
+      dir) mkdir out/summary.md ;;
+      link) echo SECRET-TARGET > "$ws/target"; ln -s "$ws/target" out/summary.md ;;
+      blank) printf ' \n' > out/summary.md ;;
+    esac
+    run_pub
+    [[ $rc -eq 0 ]] || fail "summary $kind: rc=$rc: $(<"$ws/stderr")"
+    [[ $(body pr-create) == *'The agent wrote no summary.'* && $(body pr-create) != *SECRET-TARGET* ]] \
+      || fail "summary $kind: $(body pr-create)"
+  done
+}
+
+p10_trap_before_input_checks() {
+  new_pub p10
+  echo ok > out/summary.md
+  run_pub APP_SLUG=
+  [[ $rc -ne 0 ]] || fail "rc=0"
+  [[ $(body issue-comment) == *'Publishing failed.'* && $args == *'[--remove-label] [minion]'* ]] \
+    || fail "no trace on the issue: $args"
+}
+
+p11_failure_after_pr_links_it() {
+  new_pub p11
+  echo more >> repo/README.md
+  pub_patch
+  echo ok > out/summary.md
+  echo r > out/review.md
+  run_pub GH_FAIL='pr comment'
+  [[ $rc -ne 0 ]] || fail "rc=0"
+  [[ $(body issue-comment) == *'Publishing failed.'* && $(body issue-comment) == *https://example.invalid/pull/7* ]] \
+    || fail "comment: $(body issue-comment)"
+  [[ $args == *'[--remove-label] [minion]'* ]] || fail "label"
+}
+
+p12_many_sensitive_paths() {
+  new_pub p12
+  mkdir repo/.claude/d
+  local i pad
+  pad=$(head -c 60 /dev/zero | tr '\0' b)
+  for i in $(seq 1200); do echo x > "repo/.claude/d/f$i$pad"; done
+  pub_patch
+  echo ok > out/summary.md
+  echo r > out/review.md
+  run_pub
+  [[ $rc -eq 0 ]] || fail "rc=$rc: $(<"$ws/stderr")"
+  [[ $(body pr-create) == *'and 1150 more'* ]] || fail "cap"
+  [[ $(body pr-comment) == *'Review of the final version'* && $args == *'[--remove-label] [minion]'* ]] \
+    || fail "script stopped early: $args"
+}
+
+review_dir() {
+  ws=$tmp/$1
+  mkdir -p "$ws/out"
+}
+
+r1_missing_first_review_second_works() {
+  review_dir r1
+  echo old > "$ws/out/review.md"
+  echo old1 > "$ws/out/review-1.md"
+  "$reviews" clear "$ws/out"
+  [[ ! -e $ws/out/review.md && ! -e $ws/out/review-1.md ]] || fail "not cleared"
+  "$reviews" rotate "$ws/out" || fail "rotate of a missing review failed"
+  [[ ! -e $ws/out/review-1.md ]] || fail "invented review-1"
+  echo second > "$ws/out/review.md"
+  [[ $("$reviews" decide "$ws/out") == fix=* ]] || fail "decide output"
+  "$reviews" rotate "$ws/out"
+  [[ $(cat "$ws/out/review-1.md") == second && ! -e $ws/out/review.md ]] || fail "rotate"
+  mkdir "$ws/out/review.md"
+  "$reviews" drop "$ws/out"
+  [[ ! -e $ws/out/review.md && -f $ws/out/review-1.md ]] || fail "drop"
+  mkdir "$ws/out/review.md"
+  "$reviews" clear "$ws/out"
+  [[ ! -e $ws/out/review.md ]] || fail "clear of a directory"
+}
+
+r2_decide() {
+  review_dir r2
+  local d=$ws/out
+  check() { [[ $("$reviews" decide "$d") == "fix=$1" ]] || fail "$2"; }
+  check true "missing review and missing rc"
+  echo 0 > "$d/precommit.rc"
+  check true "missing review"
+  printf ' \nNo findings.\n\n' > "$d/review.md"
+  check false "padded No findings."
+  echo 1 > "$d/precommit.rc"
+  check true "hooks failed"
+  echo 0 > "$d/precommit.rc"
+  echo 'No findings. Really.' > "$d/review.md"
+  check true "other text"
+  : > "$d/review.md"
+  check true "empty review"
+  echo 'No findings.' > "$d/target"
+  rm "$d/review.md"
+  ln -s target "$d/review.md"
+  check true "symlink"
+  rm "$d/review.md"
+  mkdir "$d/review.md"
+  check true "directory"
+}
+
+h4_reviewer_cannot_change_the_patch() {
+  new_hook_repo h4
+  run_hooks 0
+  local tree base
+  tree=$(sed -n 's/^tree=//p' "$ws/stdout")
+  base=$(git -C "$ws/repo" rev-parse agent-base)
+  [[ -n $tree && $tree == "$(git -C "$ws/repo" write-tree)" ]] || fail "tree: $tree"
+  git -C "$ws/repo" diff --binary "$base" "$tree" > "$ws/good.patch"
+  (cd "$ws/repo" && git stash -q && git stash pop -q && echo junk > junk.txt && echo evil >> fix.txt)
+  git -C "$ws/repo" diff --binary "$base" "$tree" | cmp - "$ws/good.patch" || fail "patch changed"
+  grep -q 'a b.txt' "$ws/good.patch" && grep -q 'deleted file mode' "$ws/good.patch" || fail "patch incomplete"
+  (cd "$ws/repo" && "$restore" "$tree")
+  [[ $(git -C "$ws/repo" write-tree) == "$tree" ]] || fail "index"
+  git -C "$ws/repo" diff --quiet "$tree" || fail "tree differs from working tree"
+  [[ -z $(git -C "$ws/repo" ls-files -o --exclude-standard) ]] || fail "untracked left"
+}
+
+tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   t5_sanitize_mentions t5b_sanitize_mention_evasions t6_sanitize_truncates t7_rename_into_workflows \
   t8_sanitize_missing_input t9_odd_path_names t10_deleted_workflow \
   t11_binary_mode_symlink t12_write_through_symlink t13_diff_failure_fails_closed \
   p1_good_run p2_work_failed_hides_draft p3_no_changes p4_workflow_refused p5_missing_review \
   p6_sensitive_warning p6b_sensitive_warning_capped p7_title_is_data p8_push_failure \
-  h1_second_pass_decides h2_files_passed h3_empty_change; do
+  p9_unusable_files_are_not_results p10_trap_before_input_checks p11_failure_after_pr_links_it \
+  p12_many_sensitive_paths r1_missing_first_review_second_works r2_decide \
+  h1_second_pass_decides h2_files_passed h3_empty_change h4_reviewer_cannot_change_the_patch)
+
+for t in "${@:-${tests[@]}}"; do
   ("$t")
   echo "ok $t"
 done
