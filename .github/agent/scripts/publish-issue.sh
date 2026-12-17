@@ -50,6 +50,19 @@ stop_with() {
   exit 0
 }
 
+cut_to() {
+  perl -CS -0777 -e '
+    $n = shift; $t = <STDIN>; $cut = length($t) > $n; $t = substr($t, 0, $n) if $cut;
+    for (split /\n/, $t, -1) {
+      if ($c) { $c = "" if /^ {0,3}\Q$c\E{$l,}[ \t\r]*$/; next }
+      next unless /^ {0,3}(`{3,}|~{3,})(.*)$/ && !(substr($1, 0, 1) eq "`" && $2 =~ /`/);
+      ($c, $l) = (substr($1, 0, 1), length $1);
+    }
+    $t .= ($t =~ /\n\z/ ? "" : "\n") . ($c x $l) . "\n" if $c;
+    $t .= "\n[cut: too long for one comment]\n" if $cut;
+    print $t' "$1"
+}
+
 if usable out/summary.md; then
   "$here/sanitize.sh" out/summary.md "$tmp/summary.md"
 else
@@ -60,7 +73,7 @@ if [[ ${WORK_RESULT:-} != success ]]; then
   stop_with "The run failed before it finished; nothing was published."
 fi
 if [[ ${HAS_CHANGES:-} != true ]]; then
-  stop_with "$(cat "$tmp/summary.md")"$'\n\n'"Reply with a comment that starts with \`/minion\` to continue."
+  stop_with "$(cut_to 60000 < "$tmp/summary.md")"$'\n\n'"Reply with a comment that starts with \`/minion\` to continue."
 fi
 
 branch=feature/issue-$N-$RUN_NUMBER
@@ -94,18 +107,6 @@ else
 fi
 cd "$work"
 
-cut_to() {
-  perl -CS -0777 -e '
-    $n = shift; $t = <STDIN>; $cut = length($t) > $n; $t = substr($t, 0, $n) if $cut;
-    for (split /\n/, $t, -1) {
-      if ($c) { $c = "" if /^ {0,3}\Q$c\E{$l,}[ \t]*$/; next }
-      next unless /^ {0,3}(`{3,}|~{3,})(.*)$/ && !(substr($1, 0, 1) eq "`" && $2 =~ /`/);
-      ($c, $l) = (substr($1, 0, 1), length $1);
-    }
-    $t .= ($t =~ /\n\z/ ? "" : "\n") . ($c x $l) . "\n" if $c;
-    $t .= "\n[cut: too long for one comment]\n" if $cut;
-    print $t' "$1"
-}
 
 review_comment() {
   if usable out/review.md && "$here/sanitize.sh" out/review.md "$tmp/review.md"; then
