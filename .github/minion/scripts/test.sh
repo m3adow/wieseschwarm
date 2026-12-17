@@ -859,12 +859,12 @@ f3_failed_origin_fetch_fails_the_run() {
 }
 
 w1_concurrency_queues() {
-  grep -qE '^  cancel-in-progress: false$' "$here/../../workflows/agent-issue.yaml" || fail "no cancel line"
-  grep -qE '^  queue: max$' "$here/../../workflows/agent-issue.yaml" || fail "no queue: max"
+  grep -qE '^  cancel-in-progress: false$' "$here/../../workflows/minion-issue.yaml" || fail "no cancel line"
+  grep -qE '^  queue: max$' "$here/../../workflows/minion-issue.yaml" || fail "no queue: max"
 }
 
 w2_thread_dir_is_deleted_after_the_task_is_built() {
-  local f="$here/../../workflows/agent-issue.yaml" a b
+  local f="$here/../../workflows/minion-issue.yaml" a b
   a=$(grep -n 'build-task.sh' "$f" | head -1 | cut -d: -f1 || true)
   b=$(grep -n 'rm -rf "\$RUNNER_TEMP/thread"' "$f" | head -1 | cut -d: -f1 || true)
   [[ -n $a && -n $b && $b -gt $a ]] || fail "build at '$a', removal at '$b'"

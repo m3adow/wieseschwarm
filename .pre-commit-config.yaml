@@ -69,11 +69,11 @@ repos:
         files: ^(kubernetes/01_infrastructure/grafana-alloy/config/|scripts/alertmanager-telegram-test\.py$)
         require_serial: true
         stages: ["pre-push"]
-      - id: agent-scripts-test
-        name: agent scripts test
+      - id: minion-scripts-test
+        name: minion scripts test
         language: system
-        entry: bash .github/agent/scripts/test.sh
-        files: ^\.github/agent/scripts/
+        entry: bash .github/minion/scripts/test.sh
+        files: ^\.github/minion/scripts/
         pass_filenames: false
 
   # May configure and fix this later
