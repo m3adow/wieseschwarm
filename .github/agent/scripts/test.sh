@@ -1073,8 +1073,24 @@ q9e_closed_fences_and_plain_text_stay_as_they_are() {
   [[ $fenced == *$'````\n```\ninner\n```\n````\nafter\n\nReview of'* ]] || fail "closed: $fenced"
   fence_case q9f 'plain text\n'
   [[ $fenced == *$'plain text\n\nReview of'* ]] || fail "plain: $fenced"
+  fence_case q9h '```\r\nx\r\n```\r\nafter\r\n'
+  [[ $fenced == *$'```\r\nx\r\n```\r\nafter\r\n\nReview of'* ]] || fail "crlf: $fenced"
   fence_case q9g '```\nx\n```\n    ~~~ indented code, no fence\n'
   [[ $fenced == *$'no fence\n\nReview of'* ]] || fail "closed then text: $fenced"
+}
+
+q10_no_changes_reply_closes_an_open_fence() {
+  new_pr q10
+  printf '%s\n' '```' 'Which one?' > out/summary.md
+  run_pub IS_PR=true N=34 HAS_CHANGES=false
+  [[ $(body issue-comment) == *$'Which one?\n```\n\nReply with a comment'*'[Run]'* ]] || fail "pr: $(body issue-comment)"
+}
+
+q10b_no_changes_reply_closes_an_open_fence_on_an_issue() {
+  new_pub q10b
+  printf '%s\n' '~~~' 'Which one?' > out/summary.md
+  run_pub HAS_CHANGES=false
+  [[ $(body issue-comment) == *$'Which one?\n~~~\n\nReply with a comment'*'[Run]'* ]] || fail "issue: $(body issue-comment)"
 }
 
 q6_pr_check_comes_before_anything() {
@@ -1103,7 +1119,8 @@ tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   q3_pr_must_be_open_bots_and_local q4_branch_moved_during_the_run q5_other_push_failure_is_an_error \
   q9a_open_fence_is_closed q9b_open_tilde_fence_is_closed \
   q9c_open_four_backtick_block_is_closed_by_four q9d_cut_inside_a_fence_closes_before_the_marker q9e_closed_fences_and_plain_text_stay_as_they_are \
-  b15_headings_name_the_place_on_a_pr q6_pr_check_comes_before_anything q7_failed_reply_after_the_push_says_so \
+  b15_headings_name_the_place_on_a_pr q10_no_changes_reply_closes_an_open_fence \
+  q10b_no_changes_reply_closes_an_open_fence_on_an_issue q6_pr_check_comes_before_anything q7_failed_reply_after_the_push_says_so \
   q8_one_comment_stays_below_the_limit b12_foreign_item_or_origin_fails \
   b13_missing_origin_for_a_numbered_branch_fails b14_origin_thread_is_merged_and_filtered \
   f3_failed_origin_fetch_fails_the_run w1_concurrency_queues \
