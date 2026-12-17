@@ -69,6 +69,12 @@ repos:
         files: ^(kubernetes/01_infrastructure/grafana-alloy/config/|scripts/alertmanager-telegram-test\.py$)
         require_serial: true
         stages: ["pre-push"]
+      - id: agent-scripts-test
+        name: agent scripts test
+        language: system
+        entry: bash .github/agent/scripts/test.sh
+        files: ^\.github/agent/scripts/
+        pass_filenames: false
 
   # May configure and fix this later
   # - repo: https://github.com/kubevious/cli
