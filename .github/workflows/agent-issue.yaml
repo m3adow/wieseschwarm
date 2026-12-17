@@ -82,15 +82,13 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
         run: opencode run --agent worker "$(cat "$PROMPTS/worker.md")" < /dev/null
       - name: Hooks
-        working-directory: repo
-        run: |
-          "$SCRIPTS/run-hooks.sh" agent-out
-          if git diff --cached --quiet agent-base; then
-            echo "nonempty=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "nonempty=true" >> "$GITHUB_OUTPUT"
-          fi
         id: hooks
+        working-directory: repo
+        env:
+          BASE: ${{ steps.prepare.outputs.base_sha }}
+        run: |
+          "$SCRIPTS/review.sh" clear agent-out
+          "$SCRIPTS/run-hooks.sh" agent-out "$BASE" >> "$GITHUB_OUTPUT"
       - name: Review
         if: steps.hooks.outputs.nonempty == 'true'
         working-directory: repo
@@ -100,28 +98,15 @@ jobs:
         run: opencode run --agent reader "$(cat "$PROMPTS/reviewer.md")" < /dev/null
       - name: Decide on a fix round
         id: decide
+        if: steps.hooks.outputs.nonempty == 'true'
         working-directory: repo
-        env:
-          NONEMPTY: ${{ steps.hooks.outputs.nonempty }}
-        run: |
-          shopt -s extglob
-          fix=false
-          if [[ $NONEMPTY == true ]]; then
-            review=$(cat agent-out/review.md 2> /dev/null || true)
-            review=${review##+([[:space:]])}
-            review=${review%%+([[:space:]])}
-            rc=$(cat agent-out/precommit.rc 2> /dev/null || echo missing)
-            if [[ $review != "No findings." || $rc != 0 ]]; then
-              fix=true
-            fi
-          fi
-          echo "fix=$fix" >> "$GITHUB_OUTPUT"
-      - name: Restore the working tree from the index
+        run: '"$SCRIPTS/review.sh" decide agent-out >> "$GITHUB_OUTPUT"'
+      - name: Restore the frozen change
         if: steps.decide.outputs.fix == 'true'
         working-directory: repo
-        run: |
-          git restore --worktree .
-          git clean -fdq
+        env:
+          TREE: ${{ steps.hooks.outputs.tree }}
+        run: '"$SCRIPTS/restore-tree.sh" "$TREE"'
       - name: Fix
         if: steps.decide.outputs.fix == 'true'
         working-directory: repo
@@ -130,10 +115,14 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
         run: opencode run --agent worker "$(cat "$PROMPTS/fixer.md")" < /dev/null
       - name: Hooks again
+        id: hooks2
         if: steps.decide.outputs.fix == 'true'
         working-directory: repo
-        run: '"$SCRIPTS/run-hooks.sh" agent-out'
+        env:
+          BASE: ${{ steps.prepare.outputs.base_sha }}
+        run: '"$SCRIPTS/run-hooks.sh" agent-out "$BASE" >> "$GITHUB_OUTPUT"'
       - name: Second review
+        id: review2
         if: steps.decide.outputs.fix == 'true'
         working-directory: repo
         timeout-minutes: 15
@@ -141,14 +130,19 @@ jobs:
         env:
           OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
         run: |
-          git add -A
-          mv agent-out/review.md agent-out/review-1.md
+          "$SCRIPTS/review.sh" rotate agent-out
           opencode run --agent reader "$(cat "$PROMPTS/reviewer.md")" < /dev/null
+      - name: Drop an unfinished review
+        if: steps.decide.outputs.fix == 'true' && steps.review2.outcome != 'success'
+        run: '"$SCRIPTS/review.sh" drop repo/agent-out'
       - name: Patch
         id: patch
         working-directory: repo
+        env:
+          BASE: ${{ steps.prepare.outputs.base_sha }}
+          TREE: ${{ steps.hooks2.outputs.tree || steps.hooks.outputs.tree }}
         run: |
-          git diff --cached --binary agent-base > agent-out/change.patch
+          git diff --binary "$BASE" "$TREE" > agent-out/change.patch
           if [[ -s agent-out/change.patch ]]; then
             echo "has_changes=true" >> "$GITHUB_OUTPUT"
           fi
@@ -161,7 +155,7 @@ jobs:
 
   publish:
     needs: work
-    if: ${{ !cancelled() }}
+    if: ${{ always() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions: {}
@@ -192,6 +186,7 @@ jobs:
           name: agent-out
           path: out
       - name: Publish
+        id: publish
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           GH_REPO: ${{ github.repository }}
@@ -204,3 +199,13 @@ jobs:
           HAS_CHANGES: ${{ needs.work.outputs.has_changes }}
           WORK_RESULT: ${{ needs.work.result }}
         run: agent/.github/agent/scripts/publish-issue.sh
+      - name: Report a failure before the script ran
+        if: failure() && steps.publish.outcome == 'skipped'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          N: ${{ inputs.issue_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue comment "$N" --body "Publishing failed. [Run]($RUN_URL)"
+          gh issue edit "$N" --remove-label minion
