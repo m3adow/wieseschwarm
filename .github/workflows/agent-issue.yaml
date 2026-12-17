@@ -1,0 +1,206 @@
+---
+name: agent-issue
+
+# yamllint disable-line rule:truthy
+on:
+  workflow_call:
+    inputs:
+      issue_number:
+        type: number
+        required: true
+      app_client_id:
+        type: string
+        required: true
+      agent_ref:
+        type: string
+        default: main
+    secrets:
+      app_private_key:
+        required: true
+      openrouter_api_key:
+        required: true
+
+permissions: {}
+
+env:
+  OPENCODE_VERSION: "1.19.6"
+
+concurrency:
+  group: agent-issue-${{ github.repository }}-${{ inputs.issue_number }}
+  cancel-in-progress: false
+
+jobs:
+  work:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      base_sha: ${{ steps.prepare.outputs.base_sha }}
+      has_changes: ${{ steps.patch.outputs.has_changes }}
+    env:
+      OPENCODE_CONFIG: ${{ github.workspace }}/agent/.github/agent/opencode.json
+      PROMPTS: ${{ github.workspace }}/agent/.github/agent/prompts
+      SCRIPTS: ${{ github.workspace }}/agent/.github/agent/scripts
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: m3adow/wieseschwarm
+          ref: ${{ inputs.agent_ref }}
+          path: agent
+          sparse-checkout: .github/agent
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - name: Install pre-commit and opencode
+        run: |
+          pip install pre-commit
+          npm install --global "opencode-ai@$OPENCODE_VERSION"
+          opencode --version
+      - name: Prepare
+        id: prepare
+        working-directory: repo
+        env:
+          TITLE: ${{ github.event.issue.title }}
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          echo "base_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          git tag agent-base
+          git switch -c agent/work
+          mkdir agent-out
+          echo "agent-out/" >> .git/info/exclude
+          printf '# %s\n\n%s\n' "$TITLE" "$BODY" > agent-out/task.md
+      - name: Work
+        working-directory: repo
+        timeout-minutes: 25
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
+        run: opencode run --agent worker "$(cat "$PROMPTS/worker.md")" < /dev/null
+      - name: Hooks
+        working-directory: repo
+        run: |
+          "$SCRIPTS/run-hooks.sh" agent-out
+          if git diff --cached --quiet agent-base; then
+            echo "nonempty=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "nonempty=true" >> "$GITHUB_OUTPUT"
+          fi
+        id: hooks
+      - name: Review
+        if: steps.hooks.outputs.nonempty == 'true'
+        working-directory: repo
+        timeout-minutes: 15
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
+        run: opencode run --agent reader "$(cat "$PROMPTS/reviewer.md")" < /dev/null
+      - name: Decide on a fix round
+        id: decide
+        working-directory: repo
+        env:
+          NONEMPTY: ${{ steps.hooks.outputs.nonempty }}
+        run: |
+          shopt -s extglob
+          fix=false
+          if [[ $NONEMPTY == true ]]; then
+            review=$(cat agent-out/review.md 2> /dev/null || true)
+            review=${review##+([[:space:]])}
+            review=${review%%+([[:space:]])}
+            rc=$(cat agent-out/precommit.rc 2> /dev/null || echo missing)
+            if [[ $review != "No findings." || $rc != 0 ]]; then
+              fix=true
+            fi
+          fi
+          echo "fix=$fix" >> "$GITHUB_OUTPUT"
+      - name: Restore the working tree from the index
+        if: steps.decide.outputs.fix == 'true'
+        working-directory: repo
+        run: |
+          git restore --worktree .
+          git clean -fdq
+      - name: Fix
+        if: steps.decide.outputs.fix == 'true'
+        working-directory: repo
+        timeout-minutes: 15
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
+        run: opencode run --agent worker "$(cat "$PROMPTS/fixer.md")" < /dev/null
+      - name: Hooks again
+        if: steps.decide.outputs.fix == 'true'
+        working-directory: repo
+        run: '"$SCRIPTS/run-hooks.sh" agent-out'
+      - name: Second review
+        if: steps.decide.outputs.fix == 'true'
+        working-directory: repo
+        timeout-minutes: 15
+        continue-on-error: true
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
+        run: |
+          git add -A
+          mv agent-out/review.md agent-out/review-1.md
+          opencode run --agent reader "$(cat "$PROMPTS/reviewer.md")" < /dev/null
+      - name: Patch
+        id: patch
+        working-directory: repo
+        run: |
+          git diff --cached --binary agent-base > agent-out/change.patch
+          if [[ -s agent-out/change.patch ]]; then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: agent-out
+          path: repo/agent-out/
+          retention-days: 7
+
+  publish:
+    needs: work
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: ${{ inputs.app_client_id }}
+          private-key: ${{ secrets.app_private_key }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+          ref: ${{ needs.work.outputs.base_sha }}
+          token: ${{ steps.app.outputs.token }}
+      - uses: actions/checkout@v7
+        with:
+          repository: m3adow/wieseschwarm
+          ref: ${{ inputs.agent_ref }}
+          path: agent
+          sparse-checkout: .github/agent
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: agent-out
+          path: out
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          N: ${{ inputs.issue_number }}
+          TITLE: ${{ github.event.issue.title }}
+          OWNER: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+          HAS_CHANGES: ${{ needs.work.outputs.has_changes }}
+          WORK_RESULT: ${{ needs.work.result }}
+        run: agent/.github/agent/scripts/publish-issue.sh
