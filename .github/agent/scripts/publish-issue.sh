@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: publish-issue.sh   (in the workspace root: repo/ at the base, out/ the artifact)
 # env: GH_TOKEN GH_REPO APP_SLUG N TITLE OWNER RUN_URL RUN_NUMBER HAS_CHANGES WORK_RESULT
+# IS_PR=true: N is a pull request of the bot; push to its branch
 set -euo pipefail
 
 tmp=$(mktemp -d)
@@ -15,7 +16,7 @@ on_exit() {
     printf 'Publishing failed. [Run](%s)\n' "${RUN_URL:-}"
     [[ -z $pr ]] || printf '\nPull request: %s\n' "$pr"
   } | gh issue comment "${N:-}" --body-file - > /dev/null || true
-  gh issue edit "${N:-}" --remove-label minion > /dev/null || true
+  [[ ${IS_PR:-} == true ]] || gh issue edit "${N:-}" --remove-label minion > /dev/null || true
   exit "$rc"
 }
 trap on_exit EXIT
@@ -27,7 +28,17 @@ config=$here/../opencode.json
 
 work=$PWD
 
-unlabel() { gh issue edit "$N" --remove-label minion > /dev/null; }
+if [[ ${IS_PR:-} == true ]]; then
+  gh api "repos/$GH_REPO/pulls/$N" > "$tmp/pr.json"
+  jq -e --arg bot "$APP_SLUG[bot]" --arg repo "$GH_REPO" '
+    .state == "open" and .user.login == $bot
+    and (.head.repo.full_name // "" | ascii_downcase) == ($repo | ascii_downcase)
+    and (.head.ref // "" | length > 0)' "$tmp/pr.json" > /dev/null \
+    || { echo "PR #$N is not an open pull request of this bot from this repository" >&2; exit 1; }
+  head_ref=$(jq -r .head.ref "$tmp/pr.json")
+fi
+
+unlabel() { [[ ${IS_PR:-} == true ]] || gh issue edit "$N" --remove-label minion > /dev/null; }
 
 usable() { [[ -f $1 && ! -L $1 ]] && grep -q '[^[:space:]]' "$1"; }
 
@@ -48,12 +59,12 @@ if [[ ${WORK_RESULT:-} != success ]]; then
   stop_with "The run failed before it finished; nothing was published."
 fi
 if [[ ${HAS_CHANGES:-} != true ]]; then
-  stop_with "$(cat "$tmp/summary.md")"
+  stop_with "$(cat "$tmp/summary.md")"$'\n\n'"Reply with a comment that starts with \`/minion\` to continue."
 fi
 
 branch=feature/issue-$N-$RUN_NUMBER
 cd repo
-git switch -q -c "$branch"
+[[ ${IS_PR:-} == true ]] || git switch -q -c "$branch"
 rc=0
 sensitive=$("$here/apply-patch.sh" "$work/out/change.patch") || rc=$?
 if ((rc == 3)); then
@@ -63,10 +74,31 @@ elif ((rc != 0)); then
 fi
 
 bot_id=$(gh api "users/${APP_SLUG}%5Bbot%5D" --jq .id)
-git -c "user.name=$APP_SLUG[bot]" -c "user.email=$bot_id+$APP_SLUG[bot]@users.noreply.github.com" \
-  commit -q -m "$TITLE (#$N)"
-git push -q origin "$branch"
+commit() {
+  git -c "user.name=$APP_SLUG[bot]" -c "user.email=$bot_id+$APP_SLUG[bot]@users.noreply.github.com" \
+    commit -q -m "$1"
+}
+
+if [[ ${IS_PR:-} == true ]]; then
+  commit "Follow up on #$N"
+  # a "! ... [rejected]" status line is the expected race; other failures are errors
+  if ! pushed=$(LC_ALL=C git push --porcelain origin "HEAD:refs/heads/$head_ref"); then
+    grep -Eq $'^!\t[^\t]*\t\\[rejected\\]' <<< "$pushed" || exit 1
+    stop_with "The branch changed while I was working. Send the comment again."
+  fi
+else
+  commit "$TITLE (#$N)"
+  git push -q origin "$branch"
+fi
 cd "$work"
+
+review_comment() {
+  if usable out/review.md && "$here/sanitize.sh" out/review.md "$tmp/review.md"; then
+    { printf 'Review of the final version by %s.\n\n' "$(jq -r .agent.reader.model "$config")"; cat "$tmp/review.md"; } > "$tmp/c.md"
+  else
+    printf 'The final review produced no result. [Run](%s)\n' "$RUN_URL" > "$tmp/c.md"
+  fi
+}
 
 {
   if [[ -n $sensitive ]]; then
@@ -79,17 +111,23 @@ cd "$work"
     if ((total > 50)); then printf '> - and %d more\n' "$((total - 50))"; fi
     printf '\n'
   fi
-  printf 'Closes #%s\n\n' "$N"
-  printf '<sub>Model: %s. [Run](%s)</sub>\n\n' "$(jq -r .agent.worker.model "$config")" "$RUN_URL"
-  cat "$tmp/summary.md"
+  footer=$(printf '<sub>Model: %s. [Run](%s)</sub>' "$(jq -r .agent.worker.model "$config")" "$RUN_URL")
+  if [[ ${IS_PR:-} == true ]]; then
+    review_comment
+    printf '%s\n\n%s\n%s\n' "$(cat "$tmp/summary.md")" "$(cat "$tmp/c.md")" "$footer"
+  else
+    printf 'Closes #%s\n\n%s\n\n' "$N" "$footer"
+    cat "$tmp/summary.md"
+  fi
 } > "$tmp/body.md"
+
+if [[ ${IS_PR:-} == true ]]; then
+  gh pr comment "$N" --body-file "$tmp/body.md" > /dev/null
+  exit 0
+fi
 
 pr=$(cd repo && gh pr create --head "$branch" --title "$TITLE" --body-file "$tmp/body.md" --reviewer "$OWNER")
 
-if usable out/review.md && "$here/sanitize.sh" out/review.md "$tmp/review.md"; then
-  { printf 'Review of the final version by %s.\n\n' "$(jq -r .agent.reader.model "$config")"; cat "$tmp/review.md"; } > "$tmp/c.md"
-else
-  printf 'The final review produced no result. [Run](%s)\n' "$RUN_URL" > "$tmp/c.md"
-fi
+review_comment
 gh pr comment "$pr" --body-file "$tmp/c.md" > /dev/null
 unlabel
