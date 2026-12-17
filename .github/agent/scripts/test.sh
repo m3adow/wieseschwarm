@@ -793,6 +793,17 @@ $(cm 'minion[bot]' question 2026-01-01T00:00:01Z)]" > "$d/origin-comments.json"
   [[ $out == *question*answer-to-bot*later* && $out != *ORIGIN-EVIL* ]] || fail "thread: $out"
 }
 
+b15_headings_name_the_place_on_a_pr() {
+  new_pr_task b15
+  echo "[$(cm m3adow on-issue 2026-01-01T00:00:01Z)]" > "$d/origin-comments.json"
+  echo "[$(cm m3adow on-pr 2026-01-01T00:00:02Z)]" > "$d/comments.json"
+  echo '[{"user":{"login":"m3adow"},"body":"in-review","submitted_at":"2026-01-01T00:00:03Z"}]' > "$d/reviews.json"
+  local out
+  out=$(task)
+  [[ $out == *$'### owner, on the issue\n> on-issue'*$'### owner, on the pull request\n> on-pr'* ]] || fail "headings: $out"
+  [[ $out == *$'### owner, on the pull request\n> in-review'* ]] || fail "review heading: $out"
+}
+
 mkdir "$tmp/bin-fetch"
 cat > "$tmp/bin-fetch/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -1021,6 +1032,51 @@ q8_one_comment_stays_below_the_limit() {
   [[ $b == '> [!WARNING]'* ]] || fail "warning"
 }
 
+fence_case() {
+  new_pr "$1"
+  echo more >> repo/README.md
+  pub_patch
+  printf '%b' "$2" > out/summary.md
+  echo 'Looks fine.' > out/review.md
+  run_pub IS_PR=true N=34
+  [[ $rc -eq 0 ]] || fail "$1: rc=$rc: $(<"$ws/stderr")"
+  fenced=$(body pr-comment)
+}
+
+q9a_open_fence_is_closed() {
+  local fenced
+  fence_case q9a '```bash\nls\n'
+  [[ $fenced == *$'ls\n```\n\nReview of the final version'* ]] || fail "open fence: $fenced"
+}
+
+q9b_open_tilde_fence_is_closed() {
+  local fenced
+  fence_case q9b '~~~~\ncode\n~~~\nstill code'
+  [[ $fenced == *$'still code\n~~~~\n\nReview of'* ]] || fail "tilde: $fenced"
+}
+
+q9c_open_four_backtick_block_is_closed_by_four() {
+  local fenced
+  fence_case q9c '````\n```\ninner\n```\n'
+  [[ $fenced == *$'inner\n```\n````\n\nReview of'* ]] || fail "four backticks: $fenced"
+}
+
+q9d_cut_inside_a_fence_closes_before_the_marker() {
+  local fenced
+  fence_case q9d '```\n'"$(head -c 40000 /dev/zero | tr '\0' x)"
+  [[ $fenced == *$'\n```\n\n[cut'*'Review of the final version'* ]] || fail "cut in a fence: ${fenced:0:80}"
+}
+
+q9e_closed_fences_and_plain_text_stay_as_they_are() {
+  local fenced
+  fence_case q9e '````\n```\ninner\n```\n````\nafter\n'
+  [[ $fenced == *$'````\n```\ninner\n```\n````\nafter\n\nReview of'* ]] || fail "closed: $fenced"
+  fence_case q9f 'plain text\n'
+  [[ $fenced == *$'plain text\n\nReview of'* ]] || fail "plain: $fenced"
+  fence_case q9g '```\nx\n```\n    ~~~ indented code, no fence\n'
+  [[ $fenced == *$'no fence\n\nReview of'* ]] || fail "closed then text: $fenced"
+}
+
 q6_pr_check_comes_before_anything() {
   new_pr q6
   echo ok > out/summary.md
@@ -1045,7 +1101,9 @@ tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   b11_body_cannot_forge_a_section f1_fetch_flattens_pages f2_fetch_pr_reads_origin_from_branch \
   q1_pr_follow_up q1b_pr_follow_up_warns_on_sensitive_paths q2_pr_without_changes \
   q3_pr_must_be_open_bots_and_local q4_branch_moved_during_the_run q5_other_push_failure_is_an_error \
-  q6_pr_check_comes_before_anything q7_failed_reply_after_the_push_says_so \
+  q9a_open_fence_is_closed q9b_open_tilde_fence_is_closed \
+  q9c_open_four_backtick_block_is_closed_by_four q9d_cut_inside_a_fence_closes_before_the_marker q9e_closed_fences_and_plain_text_stay_as_they_are \
+  b15_headings_name_the_place_on_a_pr q6_pr_check_comes_before_anything q7_failed_reply_after_the_push_says_so \
   q8_one_comment_stays_below_the_limit b12_foreign_item_or_origin_fails \
   b13_missing_origin_for_a_numbered_branch_fails b14_origin_thread_is_merged_and_filtered \
   f3_failed_origin_fetch_fails_the_run w1_concurrency_queues \

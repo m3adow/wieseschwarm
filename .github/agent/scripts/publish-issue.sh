@@ -95,7 +95,16 @@ fi
 cd "$work"
 
 cut_to() {
-  perl -CS -0777 -e '$n = shift; $_ = <STDIN>; $_ = substr($_, 0, $n) . "\n\n[cut: too long for one comment]\n" if length > $n; print' "$1"
+  perl -CS -0777 -e '
+    $n = shift; $t = <STDIN>; $cut = length($t) > $n; $t = substr($t, 0, $n) if $cut;
+    for (split /\n/, $t, -1) {
+      if ($c) { $c = "" if /^ {0,3}\Q$c\E{$l,}[ \t]*$/; next }
+      next unless /^ {0,3}(`{3,}|~{3,})(.*)$/ && !(substr($1, 0, 1) eq "`" && $2 =~ /`/);
+      ($c, $l) = (substr($1, 0, 1), length $1);
+    }
+    $t .= ($t =~ /\n\z/ ? "" : "\n") . ($c x $l) . "\n" if $c;
+    $t .= "\n[cut: too long for one comment]\n" if $cut;
+    print $t' "$1"
 }
 
 review_comment() {

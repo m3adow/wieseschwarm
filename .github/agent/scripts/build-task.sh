@@ -20,11 +20,12 @@ jq -nr --arg owner "$OWNER" --arg bot "$BOT" --argjson pr "$is_pr" \
   def clean: (. // "") | gsub("\r"; "");
   def quoted: clean | split("\n") | map("> " + .) | join("\n");
   def who: if .user.login == $owner then "owner" elif .user.login == $bot then "bot" else empty end;
+  def place($p): if $pr then ", on the \($p)" else "" end;
   def ok: .user.login == $owner or .user.login == $bot;
   def entries:
-    [ ($ocomments[0][] | {t: .created_at, h: who, b: .body}),
-      ($comments[0][] | {t: .created_at, h: who, b: .body}),
-      ($reviews[0][] | {t: .submitted_at, h: who, b: .body}),
+    [ ($ocomments[0][] | {t: .created_at, h: "\(who)\(place("issue"))", b: .body}),
+      ($comments[0][] | {t: .created_at, h: "\(who)\(place("pull request"))", b: .body}),
+      ($reviews[0][] | {t: .submitted_at, h: "\(who)\(place("pull request"))", b: .body}),
       ($inline[0][] | {t: .created_at, h: "\(who) on \(.path) line \(.line // .original_line // "?")", b: .body})
     ]
     | map(select(.b | clean | test("\\S")))
