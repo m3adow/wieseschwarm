@@ -15,7 +15,13 @@ Steps:
    changed defaults and new minimum versions.
 4. Match each of them against the usage you found in step 2.
 
-Write `agent-out/assessment.md` in exactly this shape, under 400 words, no @mentions:
+Write for the repository's owner, who has a few minutes to decide whether to merge and has not
+read the release notes. Use short, plain sentences and explain what a change means for this
+repository. Leave out what needs no action and has no effect here; one sentence at the end of the
+section may say that the other breaking changes concern features this repository does not use.
+Write file names as plain paths in backticks, never as links. Link only external sources.
+
+Write `agent-out/assessment.md` in exactly this shape, under 300 words, no @mentions:
 
 **Risk: medium.** One sentence saying why. (Pick one of low, medium, high.)
 
@@ -25,11 +31,11 @@ Write `agent-out/assessment.md` in exactly this shape, under 400 words, no @ment
 
 ### Breaking changes and migrations
 
-Each with a link to its source.
+Only those that need action or could affect this repository, each with a link to its source.
 
 ### Suggested procedure
 
-Name the repository's own runbook or skill if one exists.
+Numbered steps, one action each. Name the repository's own runbook or skill if one exists.
 
 ### Not checked
 
