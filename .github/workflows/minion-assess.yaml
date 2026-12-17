@@ -1,5 +1,5 @@
 ---
-name: agent-assess
+name: minion-assess
 
 # yamllint disable-line rule:truthy
 on:
@@ -26,7 +26,7 @@ env:
   OPENCODE_VERSION: "1.19.6"
 
 concurrency:
-  group: agent-assess-${{ github.repository }}-${{ inputs.pr_number }}
+  group: minion-assess-${{ github.repository }}-${{ inputs.pr_number }}
   cancel-in-progress: true
 
 jobs:
@@ -51,7 +51,7 @@ jobs:
           repository: m3adow/wieseschwarm
           ref: ${{ inputs.agent_ref }}
           path: agent
-          sparse-checkout: .github/agent
+          sparse-checkout: .github/minion
           persist-credentials: false
       - name: Guard and input
         id: guard
@@ -83,10 +83,10 @@ jobs:
         timeout-minutes: 12
         env:
           OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
-          OPENCODE_CONFIG: ${{ github.workspace }}/agent/.github/agent/opencode.json
+          OPENCODE_CONFIG: ${{ github.workspace }}/agent/.github/minion/opencode.json
         run: |
           opencode run --agent reader \
-            "$(cat "$GITHUB_WORKSPACE/agent/.github/agent/prompts/assessor.md")" < /dev/null
+            "$(cat "$GITHUB_WORKSPACE/agent/.github/minion/prompts/assessor.md")" < /dev/null
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -112,7 +112,7 @@ jobs:
           repository: m3adow/wieseschwarm
           ref: ${{ inputs.agent_ref }}
           path: agent
-          sparse-checkout: .github/agent
+          sparse-checkout: .github/minion
           persist-credentials: false
       - uses: actions/download-artifact@v8
         continue-on-error: true
@@ -129,11 +129,11 @@ jobs:
           HEAD_SHA: ${{ needs.assess.outputs.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          scripts=agent/.github/agent/scripts
+          scripts=agent/.github/minion/scripts
           if [[ $ASSESS_RESULT != success ]] || ! "$scripts/sanitize.sh" out/assessment.md body.md; then
             echo "The assessment run produced no result." > body.md
           fi
-          model=$(jq -r .agent.reader.model agent/.github/agent/opencode.json)
+          model=$(jq -r .agent.reader.model agent/.github/minion/opencode.json)
           printf '\n\n<sub>Advisory only. Model: %s. Commit: %s. [Run](%s)</sub>\n' \
             "$model" "${HEAD_SHA:0:7}" "$RUN_URL" >> body.md
           "$scripts/sticky-comment.sh" "$PR" body.md
