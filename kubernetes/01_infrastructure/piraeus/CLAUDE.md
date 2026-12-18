@@ -20,8 +20,8 @@ references). All three share one disk layout and one `LinstorSatelliteConfigurat
 wieseschwarm-2 used to be inverted (OS on its NVMe, pool on its SATA SSD) and had its own
 hostname-selected config. It was moved to SATA because its firmware could not boot Talos from that
 NVMe, a 256 GB Samsung. On 2026-12-18 the Samsung was replaced by a 2 TB Lexar NM620, the model
-in nodes 1 and 3, so all three pools now have about 1.86 TiB. The volumes that existed then kept
-their copies on nodes 1 and 3; new volumes get theirs on any two nodes.
+in nodes 1 and 3, so all three pools now have about 1.86 TiB. The volumes that existed then now
+have their copies on nodes 1 and 3; new volumes get theirs on any two nodes.
 
 See `talos/CLAUDE.local.md` for exact disk models and sizes.
 
@@ -61,12 +61,14 @@ clobbering the OS disk.
 
 ## Replacing a storage drive
 
-Done on node 2 on 2026-12-18, with every volume keeping two good copies throughout:
+Done on node 2 on 2026-12-18, with every volume keeping two good copies throughout. While the
+node is off, no volume has a tiebreaker left, so touch no other node until it is back.
 
 1. `linstor controller set-property BalanceResourcesEnabled false`. The hourly balance task
    deletes copies beyond the place count, and each volume briefly has one too many.
-2. `kubectl drain` the node, so no volume is in use there. `toggle-disk --migrate-from` refuses
-   volumes in use.
+2. `kubectl drain` the node, so its pods move away before step 3 and no disk is detached under a
+   running app. (`toggle-disk --migrate-from` would do step 3 in one command, but it refuses
+   volumes in use and deletes the old copy instead of leaving a diskless one.)
 3. Per volume with a disk on the node, add a copy on the node that has none:
    `linstor resource toggle-disk <other> <res> --storage-pool pool1`. Wait until that copy is
    `UpToDate`, then remove the disk from the old node:
@@ -77,7 +79,9 @@ Done on node 2 on 2026-12-18, with every volume keeping two good copies througho
    `/dev/nvme0n1` and registers `pool1` again within about a minute. Delete it earlier and the
    operator re-registers it on the old drive's volume group; a pool that is still registered is
    never prepared again.
-6. `linstor controller set-property BalanceResourcesEnabled`, without a value, removes the
+6. `kubectl uncordon <node>`: Talos does not undo a cordon set by `kubectl drain`, see
+   `talos/CLAUDE.md`.
+7. `linstor controller set-property BalanceResourcesEnabled`, without a value, removes the
    override.
 
 ## After a node reboot
