@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Usage: publish-issue.sh   (in the workspace root: repo/ at the base, out/ the artifact)
-# env: GH_TOKEN GH_REPO APP_SLUG N TITLE OWNER RUN_URL RUN_NUMBER HAS_CHANGES WORK_RESULT REVIEW_ONLY
 set -euo pipefail
 
 tmp=$(mktemp -d)
@@ -66,21 +65,25 @@ cut_to() {
 model() { jq -r --arg a "$1" '.agent[$a].model' "$config"; }
 
 if [[ ${REVIEW_ONLY:-} == true ]]; then
-  if [[ ${WORK_RESULT:-} == success ]] && usable out/review.md && "$here/sanitize.sh" out/review.md "$tmp/review.md"; then
+  if [[ ${WORK_RESULT:-} == cancelled ]]; then
+    printf 'The review was cancelled. [Run](%s)\n' "$RUN_URL" > "$tmp/body.md"
+  elif [[ ${WORK_RESULT:-} == success ]] && usable out/review.md && "$here/sanitize.sh" out/review.md "$tmp/review.md"; then
     {
       printf 'Review of the whole pull request by %s.\n\n' "$(model reader-big)"
       cat "$tmp/review.md"
     } > "$tmp/c.md"
-    {
-      cut_to 60000 < "$tmp/c.md"
-      printf '\nNothing was changed. To have findings fixed, comment `/minion` and say which.\n\n'
-      printf '<sub>Model: %s. [Run](%s)</sub>\n' "$(model reader-big)" "$RUN_URL"
-    } > "$tmp/body.md"
+    printf '%s\n\nNothing was changed. To have findings fixed, comment `/minion` and say which.\n\n<sub>Model: %s. [Run](%s)</sub>\n' \
+      "$(cut_to 60000 < "$tmp/c.md")" "$(model reader-big)" "$RUN_URL" > "$tmp/body.md"
   else
     printf 'The review produced no result. [Run](%s)\n' "$RUN_URL" > "$tmp/body.md"
   fi
   gh pr comment "$N" --body-file "$tmp/body.md" > /dev/null
   exit 0
+fi
+
+near=''
+if [[ ${NEAR_MISS:-} == true ]]; then
+  near=$'\n\nThis ran as an instruction. To ask the bigger model for a review, comment exactly `/minion review`.'
 fi
 
 if usable out/summary.md; then
@@ -89,11 +92,14 @@ else
   echo "The agent wrote no summary." > "$tmp/summary.md"
 fi
 
+if [[ ${WORK_RESULT:-} == cancelled ]]; then
+  stop_with "The run was cancelled; nothing was published."
+fi
 if [[ ${WORK_RESULT:-} != success ]]; then
   stop_with "The run failed before it finished; nothing was published."
 fi
 if [[ ${HAS_CHANGES:-} != true ]]; then
-  stop_with "$(cut_to 60000 < "$tmp/summary.md")"$'\n\n'"Reply with a comment that starts with \`/minion\` to continue."
+  stop_with "$(cut_to 60000 < "$tmp/summary.md")$near"$'\n\n'"Reply with a comment that starts with \`/minion\` to continue."
 fi
 
 branch=feature/issue-$N-$RUN_NUMBER
@@ -153,10 +159,9 @@ review_comment() {
   footer=$(printf '<sub>Model: %s. [Run](%s)</sub>' "$(jq -r .agent.worker.model "$config")" "$RUN_URL")
   if [[ ${IS_PR:-} == true ]]; then
     review_comment
-    printf '%s\n\n%s\n%s\n' "$(cut_to 30000 < "$tmp/summary.md")" "$(cut_to 25000 < "$tmp/c.md")" "$footer"
+    printf '%s%s\n\n%s\n\n%s\n' "$(cut_to 30000 < "$tmp/summary.md")" "$near" "$(cut_to 25000 < "$tmp/c.md")" "$footer"
   else
-    printf 'Closes #%s\n\n%s\n\n' "$N" "$footer"
-    cat "$tmp/summary.md"
+    printf 'Closes #%s\n\n%s\n\n%s%s\n' "$N" "$footer" "$(cat "$tmp/summary.md")" "$near"
   fi
 } > "$tmp/body.md"
 
