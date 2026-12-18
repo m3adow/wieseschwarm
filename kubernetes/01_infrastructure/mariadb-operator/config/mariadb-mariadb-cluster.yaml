@@ -24,6 +24,8 @@ spec:
   updateStrategy:
     # init/agent follow the floating 26.x chart; each operator release rolls the pods.
     autoUpdateDataPlane: true
+    # mariadb-upgrade on every pod start: migrates after a major bump, a no-op otherwise.
+    mariadbAutoUpgradeEnabled: true
 
   galera:
     enabled: true
