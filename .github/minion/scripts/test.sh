@@ -1390,6 +1390,15 @@ n1_near_miss_adds_one_line() {
   [[ $(body pr-create) != *'This ran as'* ]] || fail "false positive"
 }
 
+n2_issue_pr_body_closes_an_open_fence_before_the_near_miss_note() {
+  new_pub n2
+  echo more >> repo/README.md
+  pub_patch
+  printf '%s\n' '```' 'Done' > out/summary.md
+  run_pub NEAR_MISS=true
+  [[ $(body pr-create) == *$'Done\n```\n\n'"$near"* ]] || fail "$(body pr-create)"
+}
+
 tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   t5_sanitize_mentions t5b_sanitize_mention_evasions t6_sanitize_truncates t7_rename_into_workflows \
   t8_sanitize_missing_input t9_odd_path_names t10_deleted_workflow \
@@ -1420,7 +1429,7 @@ tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   hn1_normal_run_names_the_small_model_and_the_hint hn2_no_review_has_no_hint m1_agents_and_models \
   s1_big_and_small_assessments_keep_two_comments c1_group_is_keyed_by_size a1_assessment_footer_and_hint \
   a2_failed_assessment_has_no_hint x1_cancelled_run_says_so bl1_parts_are_separated_by_one_blank_line \
-  n1_near_miss_adds_one_line)
+  n1_near_miss_adds_one_line n2_issue_pr_body_closes_an_open_fence_before_the_near_miss_note)
 
 for t in "${@:-${tests[@]}}"; do
   ("$t")

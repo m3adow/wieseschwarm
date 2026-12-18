@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: sticky-comment.sh <pr-number> <body-file>   (env: GH_TOKEN GH_REPO APP_SLUG [MARKER])
+# Usage: sticky-comment.sh <pr-number> <body-file>   (env: GH_TOKEN GH_REPO APP_SLUG)
 set -euo pipefail
 
 pr=${1:?usage: sticky-comment.sh <pr-number> <body-file>}
