@@ -74,6 +74,16 @@
         "(?<depName>mikefarah/yq|grafana/mimirtool):(?<currentValue>[\\d.]+)"
       ],
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "OpenCode CLI pinned in the agent workflows",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/minion-(assess|issue)\\.yaml$/"
+      ],
+      "matchStrings": ["OPENCODE_VERSION: \"(?<currentValue>[\\d.]+)\""],
+      "depNameTemplate": "opencode-ai",
+      "datasourceTemplate": "npm"
     }
   ],
   "packageRules": [
@@ -121,6 +131,16 @@
       "commitMessageSuffix": "for the Galera cluster",
       "prBodyNotes": [
         "A major version needs `updateStrategy.mariadbAutoUpgradeEnabled: true` first, and prefer an LTS line. See `kubernetes/01_infrastructure/mariadb-operator/CLAUDE.md`, \"Upgrades\"."
+      ]
+    },
+    {
+      "description": "OpenCode: a release can change the config format, and then the agents' permission rules would no longer apply, so never upgrade unattended",
+      "matchDepNames": ["opencode-ai"],
+      "automerge": false,
+      "minimumReleaseAge": "7 days",
+      "prBodyNotes": [
+        "Before merging, from the root of a checkout of this branch, in a throwaway container: `docker run --rm -v \"$PWD/.github/minion/opencode.json:/cfg.json:ro\" node:26-slim sh -c 'npm i -g opencode-ai@{{{newVersion}}} >/dev/null 2>&1 && for a in worker reader reader-big; do echo \"== $a\" >&2; OPENCODE_CONFIG=/cfg.json opencode debug agent \"$a\"; done' | jq -c '{model,variant}, (.permission[]|select(.permission==\"edit\")|[.pattern,.action])'`. Each agent must show its model and the variant `max`; `reader` and `reader-big` must deny edits except `agent-out/assessment.md` and `agent-out/review.md`.",
+        "After merging, start one assessment by hand in a target repository: `gh workflow run minion.yaml -R <repo> -f pr=<n>`."
       ]
     }
   ]

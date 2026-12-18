@@ -1,0 +1,250 @@
+---
+name: minion-issue
+
+# yamllint disable-line rule:truthy
+on:
+  workflow_call:
+    inputs:
+      issue_number:
+        type: number
+        required: true
+      app_client_id:
+        type: string
+        required: true
+      agent_ref:
+        type: string
+        default: main
+    secrets:
+      app_private_key:
+        required: true
+      openrouter_api_key:
+        required: true
+
+permissions: {}
+
+env:
+  OPENCODE_VERSION: "1.19.6"
+  BOT: m3adows-ll-minion[bot]
+  IS_PR: ${{ github.event.issue.pull_request && 'true' || 'false' }}
+
+concurrency:
+  group: minion-issue-${{ github.repository }}-${{ inputs.issue_number }}
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  work:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 100
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      base_sha: ${{ steps.prepare.outputs.base_sha }}
+      has_changes: ${{ steps.patch.outputs.has_changes }}
+      review_only: ${{ steps.prepare.outputs.review_only }}
+      near_miss: ${{ steps.prepare.outputs.near_miss }}
+    env:
+      OPENCODE_CONFIG: ${{ github.workspace }}/agent/.github/minion/opencode.json
+      PROMPTS: ${{ github.workspace }}/agent/.github/minion/prompts
+      SCRIPTS: ${{ github.workspace }}/agent/.github/minion/scripts
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+          fetch-depth: 0
+          ref: ${{ env.IS_PR == 'true' && format('refs/pull/{0}/head', inputs.issue_number) || '' }}
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: m3adow/wieseschwarm
+          ref: ${{ inputs.agent_ref }}
+          path: agent
+          sparse-checkout: .github/minion
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - name: Install pre-commit and opencode
+        run: |
+          pip install pre-commit
+          npm install --global "opencode-ai@$OPENCODE_VERSION"
+          opencode --version
+      - name: Prepare
+        id: prepare
+        working-directory: repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          N: ${{ inputs.issue_number }}
+          OWNER: ${{ github.repository_owner }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          COMMENT: ${{ github.event.comment.body }}
+        run: |
+          echo "base_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          pr_base=$(git merge-base HEAD "origin/$DEFAULT_BRANCH")
+          git tag pr-base "$pr_base"
+          mode=$("$SCRIPTS/review-only.sh")
+          instruction=$COMMENT
+          echo "$mode" >> "$GITHUB_OUTPUT"
+          if [[ $mode == review_only=true* ]]; then
+            git tag agent-base "$pr_base"
+            instruction=''
+          else
+            git tag agent-base
+          fi
+          git switch -c agent/work
+          mkdir agent-out
+          echo "agent-out/" >> .git/info/exclude
+          "$SCRIPTS/fetch-thread.sh" "$RUNNER_TEMP/thread"
+          COMMENT=$instruction "$SCRIPTS/build-task.sh" "$RUNNER_TEMP/thread" > agent-out/task.md
+          rm -rf "$RUNNER_TEMP/thread"
+      - name: Review the whole pull request
+        if: steps.prepare.outputs.review_only == 'true'
+        working-directory: repo
+        timeout-minutes: 20
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
+        run: opencode run --agent reader-big "$(cat "$PROMPTS/reviewer.md")" < /dev/null
+      - name: Work
+        if: steps.prepare.outputs.review_only != 'true'
+        working-directory: repo
+        timeout-minutes: 25
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
+        run: opencode run --agent worker "$(cat "$PROMPTS/worker.md")" < /dev/null
+      - name: Hooks
+        id: hooks
+        if: steps.prepare.outputs.review_only != 'true'
+        working-directory: repo
+        env:
+          BASE: ${{ steps.prepare.outputs.base_sha }}
+        run: |
+          "$SCRIPTS/review.sh" clear agent-out
+          "$SCRIPTS/run-hooks.sh" agent-out "$BASE" >> "$GITHUB_OUTPUT"
+      - name: Review
+        if: steps.hooks.outputs.nonempty == 'true'
+        working-directory: repo
+        timeout-minutes: 20
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
+        run: opencode run --agent reader "$(cat "$PROMPTS/reviewer.md")" < /dev/null
+      - name: Decide on a fix round
+        id: decide
+        if: steps.hooks.outputs.nonempty == 'true'
+        working-directory: repo
+        run: '"$SCRIPTS/review.sh" decide agent-out >> "$GITHUB_OUTPUT"'
+      - name: Restore the frozen change
+        if: steps.decide.outputs.fix == 'true'
+        working-directory: repo
+        env:
+          TREE: ${{ steps.hooks.outputs.tree }}
+        run: '"$SCRIPTS/restore-tree.sh" "$TREE"'
+      - name: Fix
+        if: steps.decide.outputs.fix == 'true'
+        working-directory: repo
+        timeout-minutes: 15
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
+        run: opencode run --agent worker "$(cat "$PROMPTS/fixer.md")" < /dev/null
+      - name: Hooks again
+        id: hooks2
+        if: steps.decide.outputs.fix == 'true'
+        working-directory: repo
+        env:
+          BASE: ${{ steps.prepare.outputs.base_sha }}
+        run: '"$SCRIPTS/run-hooks.sh" agent-out "$BASE" >> "$GITHUB_OUTPUT"'
+      - name: Second review
+        id: review2
+        if: steps.decide.outputs.fix == 'true'
+        working-directory: repo
+        timeout-minutes: 20
+        continue-on-error: true
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
+        run: |
+          "$SCRIPTS/review.sh" rotate agent-out
+          opencode run --agent reader "$(cat "$PROMPTS/reviewer.md")" < /dev/null
+      - name: Drop an unfinished review
+        if: steps.decide.outputs.fix == 'true' && steps.review2.outcome != 'success'
+        run: '"$SCRIPTS/review.sh" drop repo/agent-out'
+      - name: Patch
+        id: patch
+        if: steps.prepare.outputs.review_only != 'true'
+        working-directory: repo
+        env:
+          BASE: ${{ steps.prepare.outputs.base_sha }}
+          TREE: ${{ steps.hooks2.outputs.tree || steps.hooks.outputs.tree }}
+        run: |
+          git diff --binary "$BASE" "$TREE" > agent-out/change.patch
+          if [[ -s agent-out/change.patch ]]; then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: agent-out
+          path: repo/agent-out/
+          retention-days: 7
+
+  publish:
+    needs: work
+    if: ${{ always() }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: ${{ inputs.app_client_id }}
+          private-key: ${{ secrets.app_private_key }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+          ref: ${{ needs.work.outputs.base_sha }}
+          token: ${{ steps.app.outputs.token }}
+      - uses: actions/checkout@v7
+        with:
+          repository: m3adow/wieseschwarm
+          ref: ${{ inputs.agent_ref }}
+          path: agent
+          sparse-checkout: .github/minion
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: agent-out
+          path: out
+      - name: Publish
+        id: publish
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          N: ${{ inputs.issue_number }}
+          TITLE: ${{ github.event.issue.title }}
+          OWNER: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_NUMBER: ${{ github.run_number }}
+          HAS_CHANGES: ${{ needs.work.outputs.has_changes }}
+          WORK_RESULT: ${{ needs.work.result }}
+          REVIEW_ONLY: ${{ needs.work.outputs.review_only }}
+          NEAR_MISS: ${{ needs.work.outputs.near_miss }}
+        run: agent/.github/minion/scripts/publish-issue.sh
+      - name: Report a failure before the script ran
+        if: failure() && steps.publish.outcome == 'skipped'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          N: ${{ inputs.issue_number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          rc=0
+          gh issue comment "$N" --body "Publishing failed. [Run]($RUN_URL)" || rc=$?
+          [[ $IS_PR == true ]] || gh issue edit "$N" --remove-label minion
+          exit "$rc"

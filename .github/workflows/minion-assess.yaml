@@ -1,0 +1,139 @@
+---
+name: minion-assess
+
+# yamllint disable-line rule:truthy
+on:
+  workflow_call:
+    inputs:
+      pr_number:
+        type: number
+        required: true
+      app_client_id:
+        type: string
+        required: true
+      agent_ref:
+        type: string
+        default: main
+      big:
+        type: boolean
+        default: false
+    secrets:
+      app_private_key:
+        required: true
+      openrouter_api_key:
+        required: true
+
+permissions: {}
+
+env:
+  OPENCODE_VERSION: "1.19.6"
+  AGENT: ${{ inputs.big && 'reader-big' || 'reader' }}
+
+concurrency:
+  group: minion-assess-${{ github.repository }}-${{ inputs.pr_number }}-${{ inputs.big }}
+  cancel-in-progress: true
+
+jobs:
+  assess:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      eligible: ${{ steps.guard.outputs.eligible }}
+      head_sha: ${{ steps.guard.outputs.head_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+          ref: refs/pull/${{ inputs.pr_number }}/head
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: m3adow/wieseschwarm
+          ref: ${{ inputs.agent_ref }}
+          path: agent
+          sparse-checkout: .github/minion
+          persist-credentials: false
+      - name: Guard and input
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr_number }}
+        run: |
+          [[ $PR =~ ^[0-9]+$ ]] || { echo "not a PR number" >&2; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > "$RUNNER_TEMP/pr.json"
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .user.login == "renovate[bot]"
+            and .head.repo.full_name == $repo
+            and .state == "open"' "$RUNNER_TEMP/pr.json" > /dev/null \
+            || { echo "pull request is not an open Renovate PR from this repository" >&2; exit 1; }
+          sha=$(git -C repo rev-parse HEAD)
+          [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "malformed head sha" >&2; exit 1; }
+          mkdir repo/agent-out
+          echo "agent-out/" >> repo/.git/info/exclude
+          jq -r '"Base branch: \(.base.ref)\nTitle: \(.title)\n\n\(.body // "")"' \
+            "$RUNNER_TEMP/pr.json" > repo/agent-out/pr.md
+          echo "eligible=true" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Install opencode
+        run: |
+          npm install --global "opencode-ai@$OPENCODE_VERSION"
+          opencode --version
+      - name: Assess
+        working-directory: repo
+        timeout-minutes: 20
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.openrouter_api_key }}
+          OPENCODE_CONFIG: ${{ github.workspace }}/agent/.github/minion/opencode.json
+        run: |
+          opencode run --agent "$AGENT" \
+            "$(cat "$GITHUB_WORKSPACE/agent/.github/minion/prompts/assessor.md")" < /dev/null
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: agent-out
+          path: repo/agent-out/
+          retention-days: 7
+
+  comment:
+    needs: assess
+    if: ${{ !cancelled() && needs.assess.outputs.eligible == 'true' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: actions/create-github-app-token@v3
+        id: app
+        with:
+          client-id: ${{ inputs.app_client_id }}
+          private-key: ${{ secrets.app_private_key }}
+          permission-pull-requests: write
+      - uses: actions/checkout@v7
+        with:
+          repository: m3adow/wieseschwarm
+          ref: ${{ inputs.agent_ref }}
+          path: agent
+          sparse-checkout: .github/minion
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: agent-out
+          path: out
+      - name: Post the assessment
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          PR: ${{ inputs.pr_number }}
+          ASSESS_RESULT: ${{ needs.assess.result }}
+          HEAD_SHA: ${{ needs.assess.outputs.head_sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MARKER: ${{ inputs.big && '<!-- agent-assessment-big -->' || '<!-- agent-assessment -->' }}
+        run: |
+          scripts=agent/.github/minion/scripts
+          "$scripts/assess-body.sh" out/assessment.md body.md
+          "$scripts/sticky-comment.sh" "$PR" body.md
