@@ -18,10 +18,10 @@ references). All three share one disk layout and one `LinstorSatelliteConfigurat
 | wieseschwarm-3 | `/dev/sda` | `/dev/nvme0n1` | `storage-nodes` (label selector) |
 
 wieseschwarm-2 used to be inverted (OS on its NVMe, pool on its SATA SSD) and had its own
-hostname-selected config. It was moved to SATA because its firmware cannot boot Talos from that
-NVMe. Its pool is much smaller than the other two (238 GiB against 1.86 TiB), so it holds few
-diskful replicas: on 2026-11-27 it had 2, against 16 on each of the other nodes. For most volumes
-it carries a diskless tiebreaker, or a diskless replica when a pod on node 2 uses the volume.
+hostname-selected config. It was moved to SATA because its firmware could not boot Talos from that
+NVMe, a 256 GB Samsung. On 2026-12-18 the Samsung was replaced by a 2 TB Lexar NM620, the model
+in nodes 1 and 3, so all three pools now have about 1.86 TiB. The volumes that existed then kept
+their copies on nodes 1 and 3; new volumes get theirs on any two nodes.
 
 See `talos/CLAUDE.local.md` for exact disk models and sizes.
 
@@ -48,7 +48,7 @@ LINSTOR.
   LINSTOR adds a diskless tiebreaker on the third node so quorum survives a single node failure.
   This is a deliberate capacity/durability tradeoff. All three nodes contribute storage, so a
   second StorageClass with `placementCount: "3"` is possible for data that must keep two copies
-  while a node is down or being rebuilt. Node 2's 238 GiB pool caps what such a class can hold.
+  while a node is down or being rebuilt.
 - `volumeBindingMode: WaitForFirstConsumer` — PVC binding is deferred until a pod is scheduled,
   so LINSTOR can co-locate the primary replica with the consumer pod
 
@@ -58,6 +58,27 @@ Do **not** add new nodes to `storage-nodes` if their OS disk is `/dev/nvme0n1`. 
 separate `LinstorSatelliteConfiguration` with a hostname (or custom label) selector and a
 `source.hostDevices` entry pointing to the correct storage disk for that node, to avoid
 clobbering the OS disk.
+
+## Replacing a storage drive
+
+Done on node 2 on 2026-12-18, with every volume keeping two good copies throughout:
+
+1. `linstor controller set-property BalanceResourcesEnabled false`. The hourly balance task
+   deletes copies beyond the place count, and each volume briefly has one too many.
+2. `kubectl drain` the node, so no volume is in use there. `toggle-disk --migrate-from` refuses
+   volumes in use.
+3. Per volume with a disk on the node, add a copy on the node that has none:
+   `linstor resource toggle-disk <other> <res> --storage-pool pool1`. Wait until that copy is
+   `UpToDate`, then remove the disk from the old node:
+   `linstor resource toggle-disk <node> <res> --diskless`.
+4. `talosctl shutdown`, swap the drive, power on. Check that the new drive is blank
+   (`talosctl get discoveredvolumes`); LINSTOR rejects drives with partitions or signatures.
+5. Only now `linstor storage-pool delete <node> pool1`. The operator then prepares the new
+   `/dev/nvme0n1` and registers `pool1` again within about a minute. Delete it earlier and the
+   operator re-registers it on the old drive's volume group; a pool that is still registered is
+   never prepared again.
+6. `linstor controller set-property BalanceResourcesEnabled`, without a value, removes the
+   override.
 
 ## After a node reboot
 

@@ -1,6 +1,6 @@
 ---
-# wieseschwarm-2 installs to its Crucial SATA SSD: firmware cannot boot Talos from its
-# Samsung NVMe (hangs at the Talos splash). The NVMe backs pool1 via storage-nodes.
+# wieseschwarm-2 installs to its Crucial SATA SSD: firmware could not boot Talos from its
+# former Samsung NVMe (hangs at the Talos splash). The NVMe backs pool1 via storage-nodes.
 machine:
   install:
     diskSelector:
