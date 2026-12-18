@@ -74,6 +74,16 @@
         "(?<depName>mikefarah/yq|grafana/mimirtool):(?<currentValue>[\\d.]+)"
       ],
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "OpenCode CLI pinned in the agent workflows",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/minion-(assess|issue)\\.yaml$/"
+      ],
+      "matchStrings": ["OPENCODE_VERSION: \"(?<currentValue>[\\d.]+)\""],
+      "depNameTemplate": "opencode-ai",
+      "datasourceTemplate": "npm"
     }
   ],
   "packageRules": [
@@ -121,6 +131,14 @@
       "commitMessageSuffix": "for the Galera cluster",
       "prBodyNotes": [
         "A major version needs `updateStrategy.mariadbAutoUpgradeEnabled: true` first, and prefer an LTS line. See `kubernetes/01_infrastructure/mariadb-operator/CLAUDE.md`, \"Upgrades\"."
+      ]
+    },
+    {
+      "description": "OpenCode: a release can change the config format, which silently drops the agents' permission rules, so never upgrade unattended",
+      "matchDepNames": ["opencode-ai"],
+      "automerge": false,
+      "prBodyNotes": [
+        "Compare `.github/minion/opencode.json` with the new version's config docs, then run one assessment by hand: `gh workflow run minion.yaml -f pr=<a Renovate PR>`."
       ]
     }
   ]

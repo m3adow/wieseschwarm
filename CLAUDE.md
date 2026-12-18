@@ -86,7 +86,7 @@ Two stages — both run in CI (`pre-commit.yaml` workflow):
 
 | Stage        | When      | Includes                                                                      |
 | ------------ | --------- | ----------------------------------------------------------------------------- |
-| `pre-commit` | On commit | prettier, yamllint, detect-secrets, SOPS guard                                |
+| `pre-commit` | On commit | prettier, yamllint, detect-secrets, SOPS guard, minion-scripts-test           |
 | `pre-push`   | On push   | k8svalidate (full K8s manifest validation), kube-linter, alertmanager-harness |
 
 Run locally: `pre-commit run --all-files`
@@ -146,19 +146,42 @@ Two agents in `.claude/agents/`:
 | `talos-upgrader`     | Orchestrate safe rolling Talos OS upgrades with pre-flight checks and cold-boot verification |
 | `talos-k8s-upgrader` | Orchestrate safe Kubernetes version upgrades on Talos                                        |
 
+## m3adows LL-minion
+
+A GitHub App bot (`m3adows-ll-minion[bot]`) that implements issues and assesses pull requests. The logic lives in this repository as two reusable workflows, `.github/workflows/minion-assess.yaml` and `.github/workflows/minion-issue.yaml`, plus `.github/minion/` (prompts, scripts, `opencode.json`). Each target repository calls them from its own `.github/workflows/minion.yaml`. The bot has no cluster access.
+
+| Trigger                                                      | Result                                            |
+| ------------------------------------------------------------ | ------------------------------------------------- |
+| Label `minion` on an issue the owner opened                  | The worker implements it and opens a pull request |
+| Renovate PR whose description lacks `**Automerge**: Enabled` | The default assessor comments on it               |
+| `gh workflow run minion.yaml -f pr=<n>`                      | Repeats the assessment for that PR                |
+| `/minion <text>` comment                                     | Follow-up work or a question on the issue or PR   |
+| `/minion review` comment                                     | One review or assessment by the big model         |
+
+Models are named only in `.github/minion/opencode.json`. The worker and the default reviewer and assessor run on DeepSeek V4.1 Flash 1214, about a cent per run in the trial. `/minion review` asks GPT-6.1 Sol, between $0.60 and $3 per run in the trial.
+
+The OpenRouter account is set to "ZDR only". A host qualifies for a model only if the list at `/api/v1/endpoints/zdr` contains it with `safety_retention: false`; check that before changing a model. GPT-6.3 Astra and Gemini 4 failed it, GPT-6.1 Sol passes on Azure.
+
+Each workflow has two jobs. The first runs the model with a read-only token and without the App key. The second holds the App token, publishes the result and never runs model-driven code. A compromised model run therefore cannot write to the repository.
+
+A run can be watched on its run page. Its working files stay for seven days as the artifact `agent-out`.
+
+Secrets `AGENT_APP_PRIVATE_KEY` and `OPENROUTER_API_KEY` and the variable `AGENT_APP_CLIENT_ID` are set in each target repository. The `minion-scripts-test` hook runs `.github/minion/scripts/test.sh` when the scripts change.
+
 ## Renovate
 
 `renovate.json` auto-bumps Helm chart versions in Application specs, container image tags, pre-commit hook revisions, and the pinned upstream manifests listed below. Minor, patch and digest updates (`packageRules` automerge entry) are auto-merged via GitHub's native auto-merge once required status checks pass — this includes Helm chart bumps, so a passing CI run does not guarantee wave-ordering or values compatibility was considered. Major updates still open as regular PRs requiring manual review and merge.
 
-Three dependencies are exempt from auto-merge at any update type:
+Four dependencies are exempt from auto-merge at any update type:
 
-| Dependency                                   | Why                                                                                                                                         |
-| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `siderolabs/talos`                           | Merging changes only the declared installer tag. Nodes keep running the old version until a rolling upgrade via the `talos-upgrader` agent. |
-| `piraeusdatastore/piraeus-operator`          | Replicated storage. CI never exercises DRBD, so green checks are not evidence the bump is safe.                                             |
-| `ghcr.io/veloxpack/charts/csi-driver-rclone` | Restarting the driver breaks the mount of every running consumer until those pods restart. Upgrade with the `csi-rclone-upgrade` skill.     |
+| Dependency                                   | Why                                                                                                                                                                                            |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `siderolabs/talos`                           | Merging changes only the declared installer tag. Nodes keep running the old version until a rolling upgrade via the `talos-upgrader` agent.                                                    |
+| `piraeusdatastore/piraeus-operator`          | Replicated storage. CI never exercises DRBD, so green checks are not evidence the bump is safe.                                                                                                |
+| `ghcr.io/veloxpack/charts/csi-driver-rclone` | Restarting the driver breaks the mount of every running consumer until those pods restart. Upgrade with the `csi-rclone-upgrade` skill.                                                        |
+| `opencode-ai`                                | A release can change the config format and silently drop the agents' permission rules. Compare `.github/minion/opencode.json` with the new docs and run one assessment by hand before merging. |
 
-Six things need explicit configuration because Renovate would otherwise miss them:
+Seven things need explicit configuration because Renovate would otherwise miss them:
 
 | What                                        | Manager              | Note                                                                                                                                                                                                                                      |
 | ------------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -168,6 +191,7 @@ Six things need explicit configuration because Renovate would otherwise miss the
 | Piraeus operator manifest URL               | regex custom manager | A `releases/download/` asset URL is not a kustomize remote base.                                                                                                                                                                          |
 | Talos Image Factory installer tag           | regex custom manager | `factory.talos.dev` serves no registry tag list, so the version is read from `siderolabs/talos` releases instead of the registry. Do not move `talos/` under the `kubernetes` manager.                                                    |
 | Alertmanager harness and break-glass images | regex custom manager | `yq`, `mimirtool` and `prom/alertmanager` pins in `scripts/alertmanager-telegram-test.py` and `grafana-alloy/CLAUDE.md`. The harness takes the render and push images from the CronJob, so a CronJob bump is tested with the new version. |
+| OpenCode CLI pin in the agent workflows     | regex custom manager | `OPENCODE_VERSION` in `.github/workflows/minion-assess.yaml` and `minion-issue.yaml`, read from the npm package `opencode-ai`.                                                                                                            |
 
 Kubernetes control-plane versions live in the gitignored `talos/secret/controlplane.yaml` and are therefore invisible to Renovate. They are upgraded manually via the `talos-k8s-upgrader` agent.
 
