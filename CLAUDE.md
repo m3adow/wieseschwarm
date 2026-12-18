@@ -158,29 +158,24 @@ A GitHub App bot (`m3adows-ll-minion[bot]`) that implements issues and assesses 
 | `/minion <text>` comment                                     | Follow-up work or a question on the issue or PR                                      |
 | `/minion review` comment on a pull request                   | One review or assessment by the big model; on an issue it is an ordinary instruction |
 
-The bot reads only the owner's and its own text in issues and comments. `/minion review` works on pull requests only (the bot's and Renovate's).
+The bot reads only the owner's and its own text in issues and comments. `/minion review` works on pull requests only (the bot's and Renovate's). On the bot's PR the comment must be exactly `/minion review`; on a Renovate PR any comment that starts with `/minion review`, in any case, starts the big assessment. Follow-ups belong on the bot's PR: `/minion` on an issue that already has an open bot PR opens a second PR.
 
 Models are named only in `.github/minion/opencode.json`. The worker and the default reviewer and assessor run on DeepSeek V4.1 Flash 1214, about a cent per run in the trial. `/minion review` asks GPT-6.1 Sol, between $0.60 and $3 per run in the trial.
 
 The OpenRouter account is set to "ZDR only". A host qualifies for a model only if the list at `/api/v1/endpoints/zdr` contains it with `safety_retention: false`; check that before changing a model. GPT-6.3 Astra and Gemini 4 failed it, GPT-6.1 Sol passes on Azure (checked 2026-12-17).
 
-Each workflow has two jobs. The first runs the model with a read-only token and without the App key. The second holds the App token, publishes the result and never runs model-driven code. A compromised model run therefore cannot write to the repository.
+Each workflow has two jobs. The first runs the model with a read-only token and without the App key. The second holds the App token, publishes the result and never runs model-driven code. The model's output therefore reaches only a `feature/issue-*` branch of the target repository, and every `pull_request` workflow there runs that code, so those workflows must hold read permissions only and no secrets.
 
 A run can be watched on its run page. Its working files stay for seven days as the artifact `agent-out`.
 
-To stop a run, use "Cancel workflow" on the run page or `gh run cancel <id> -R <repo>`; the bot then comments "The run was cancelled". Issue runs queue one after another per issue or PR, while a newer assessment replaces an older one of the same size.
+To stop a run, use "Cancel workflow" on the run page or `gh run cancel <id> -R <repo>`. A cancelled issue run comments "The run was cancelled; nothing was published.", a cancelled `/minion review` comments "The review was cancelled.", and a cancelled assessment posts nothing. Issue runs queue one after another per issue or PR, while a newer assessment replaces an older one of the same size.
 
-The target repositories' callers run the workflows from `main`, so merging a new OpenCode version's Renovate PR here rolls it out to every target repo from the next run on. Before merging, install the new version in an isolated directory and check that the agents still read `opencode.json` as intended:
+The target repositories' callers run the workflows from `main`, so merging a new OpenCode version's Renovate PR here rolls it out to every target repo from the next run on. Before merging, check in a throwaway container that the agents still read `opencode.json` as intended. Run it from the root of a checkout of the Renovate branch; the container never sees the rest of the workstation:
 
 ```bash
-cfg=$PWD/.github/minion/opencode.json; d=$(mktemp -d); cd "$d"
-npm install opencode-ai@<version>
-for a in worker reader reader-big; do
-  echo "== $a"
-  HOME=$d XDG_CONFIG_HOME=$d/c XDG_DATA_HOME=$d/d XDG_CACHE_HOME=$d/k XDG_STATE_HOME=$d/s \
-    OPENCODE_CONFIG=$cfg ./node_modules/.bin/opencode debug agent $a |
-    jq -c '{model,variant}, (.permission[]|select(.permission=="edit")|[.pattern,.action])'
-done
+docker run --rm -v "$PWD/.github/minion/opencode.json:/cfg.json:ro" node:26-slim sh -c \
+  'npm i -g opencode-ai@<version> >/dev/null 2>&1 && for a in worker reader reader-big; do echo "== $a" >&2; OPENCODE_CONFIG=/cfg.json opencode debug agent "$a"; done' |
+  jq -c '{model,variant}, (.permission[]|select(.permission=="edit")|[.pattern,.action])'
 ```
 
 Each agent must show its model and the variant `max`. `reader` and `reader-big` must deny edits except `agent-out/assessment.md` and `agent-out/review.md`. After merging, start one assessment by hand: `gh workflow run minion.yaml -R <repo> -f pr=<n>`.

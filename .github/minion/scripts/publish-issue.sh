@@ -49,18 +49,7 @@ stop_with() {
   exit 0
 }
 
-cut_to() {
-  perl -CS -0777 -e '
-    $n = shift; $t = <STDIN>; $cut = length($t) > $n; $t = substr($t, 0, $n) if $cut;
-    for (split /\n/, $t, -1) {
-      if ($c) { $c = "" if /^ {0,3}\Q$c\E{$l,}[ \t\r]*$/; next }
-      next unless /^ {0,3}(`{3,}|~{3,})(.*)$/ && !(substr($1, 0, 1) eq "`" && $2 =~ /`/);
-      ($c, $l) = (substr($1, 0, 1), length $1);
-    }
-    $t .= ($t =~ /\n\z/ ? "" : "\n") . ($c x $l) . "\n" if $c;
-    $t .= "\n[cut: too long for one comment]\n" if $cut;
-    print $t' "$1"
-}
+cut_to() { "$here/cut-to.sh" "$1"; }
 
 model() { jq -r --arg a "$1" '.agent[$a].model' "$config"; }
 
@@ -135,7 +124,9 @@ cd "$work"
 
 
 review_comment() {
+  reviewed=''
   if usable out/review.md && "$here/sanitize.sh" out/review.md "$tmp/review.md"; then
+    reviewed=1
     {
       printf 'Review of the final version by %s. Comment `/minion review` for a second look by the bigger model.\n\n' "$(model reader)"
       cat "$tmp/review.md"
@@ -147,7 +138,7 @@ review_comment() {
 
 {
   if [[ -n $sensitive ]]; then
-    # a 60000-byte summary leaves room for 50 paths of 90 characters below the 65536 limit
+    # a 59000-byte summary leaves room for 50 paths of 90 characters below the 65536 limit
     total=$(printf '%s\n' "$sensitive" | wc -l)
     printf '%s\n' "$sensitive" | sed -n '1,50p' | cut -c1-90 | tr '`' "'" > "$tmp/paths"
     "$here/sanitize.sh" "$tmp/paths" "$tmp/paths.safe"
@@ -161,7 +152,7 @@ review_comment() {
     review_comment
     printf '%s%s\n\n%s\n\n%s\n' "$(cut_to 30000 < "$tmp/summary.md")" "$near" "$(cut_to 25000 < "$tmp/c.md")" "$footer"
   else
-    printf 'Closes #%s\n\n%s\n\n%s%s\n' "$N" "$footer" "$(cut_to 60000 < "$tmp/summary.md")" "$near"
+    printf 'Closes #%s\n\n%s\n\n%s%s\n' "$N" "$footer" "$(cut_to 59000 < "$tmp/summary.md")" "$near"
   fi
 } > "$tmp/body.md"
 
@@ -173,5 +164,7 @@ fi
 pr=$(cd repo && gh pr create --head "$branch" --title "$TITLE" --body-file "$tmp/body.md" --reviewer "$OWNER")
 
 review_comment
+[[ -z $reviewed ]] || printf '%s\n\n<sub>Model: %s. [Run](%s)</sub>\n' "$(<"$tmp/c.md")" "$(model reader)" "$RUN_URL" > "$tmp/c2.md"
+[[ -z $reviewed ]] || mv "$tmp/c2.md" "$tmp/c.md"
 gh pr comment "$pr" --body-file "$tmp/c.md" > /dev/null
 unlabel

@@ -70,7 +70,7 @@ jobs:
             and .head.repo.full_name == $repo
             and .state == "open"' "$RUNNER_TEMP/pr.json" > /dev/null \
             || { echo "pull request is not an open Renovate PR from this repository" >&2; exit 1; }
-          sha=$(jq -r .head.sha "$RUNNER_TEMP/pr.json")
+          sha=$(git -C repo rev-parse HEAD)
           [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo "malformed head sha" >&2; exit 1; }
           mkdir repo/agent-out
           echo "agent-out/" >> repo/.git/info/exclude

@@ -73,7 +73,7 @@ repos:
         name: minion scripts test
         language: system
         entry: bash .github/minion/scripts/test.sh
-        files: ^\.github/minion/scripts/
+        files: ^\.github/(minion/|workflows/minion-)
         pass_filenames: false
 
   # May configure and fix this later

@@ -137,8 +137,9 @@
       "description": "OpenCode: a release can change the config format, and then the agents' permission rules would no longer apply, so never upgrade unattended",
       "matchDepNames": ["opencode-ai"],
       "automerge": false,
+      "minimumReleaseAge": "7 days",
       "prBodyNotes": [
-        "Before merging, from the root of a checkout of this branch: `cfg=$PWD/.github/minion/opencode.json; d=$(mktemp -d); cd \"$d\" && npm install opencode-ai@{{{newVersion}}} && for a in worker reader reader-big; do echo \"== $a\"; HOME=$d XDG_CONFIG_HOME=$d/c XDG_DATA_HOME=$d/d XDG_CACHE_HOME=$d/k XDG_STATE_HOME=$d/s OPENCODE_CONFIG=$cfg ./node_modules/.bin/opencode debug agent $a | jq -c '{model,variant}, (.permission[]|select(.permission==\"edit\")|[.pattern,.action])'; done`. Each agent must show its model and the variant `max`; `reader` and `reader-big` must deny edits except `agent-out/assessment.md` and `agent-out/review.md`.",
+        "Before merging, from the root of a checkout of this branch, in a throwaway container: `docker run --rm -v \"$PWD/.github/minion/opencode.json:/cfg.json:ro\" node:26-slim sh -c 'npm i -g opencode-ai@{{{newVersion}}} >/dev/null 2>&1 && for a in worker reader reader-big; do echo \"== $a\" >&2; OPENCODE_CONFIG=/cfg.json opencode debug agent \"$a\"; done' | jq -c '{model,variant}, (.permission[]|select(.permission==\"edit\")|[.pattern,.action])'`. Each agent must show its model and the variant `max`; `reader` and `reader-big` must deny edits except `agent-out/assessment.md` and `agent-out/review.md`.",
         "After merging, start one assessment by hand in a target repository: `gh workflow run minion.yaml -R <repo> -f pr=<n>`."
       ]
     }

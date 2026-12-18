@@ -14,5 +14,5 @@ elif [[ $AGENT == reader ]]; then
 fi
 model=$(jq -r --arg a "$AGENT" '.agent[$a].model' "$here/../opencode.json")
 printf '%s\n\n<sub>Advisory only. Model: %s. Commit: %s. [Run](%s)%s</sub>\n' \
-  "$(<"$out")" "$model" "${HEAD_SHA:0:7}" "$RUN_URL" "$hint" > "$out.tmp"
+  "$("$here/cut-to.sh" 60000 < "$out")" "$model" "${HEAD_SHA:0:7}" "$RUN_URL" "$hint" > "$out.tmp"
 mv "$out.tmp" "$out"

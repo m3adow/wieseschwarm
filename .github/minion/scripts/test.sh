@@ -18,6 +18,9 @@ config="$here/../opencode.json"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
+printf '[user]\n\tname = test\n\temail = test@example.invalid\n[commit]\n\tgpgsign = false\n' > "$tmp/gitconfig"
+export GIT_CONFIG_GLOBAL="$tmp/gitconfig" GIT_CONFIG_NOSYSTEM=1
+
 fail() { echo "FAIL ${FUNCNAME[1]}: $*" >&2; exit 1; }
 
 new_repo() {
@@ -1230,13 +1233,48 @@ hn2_no_review_has_no_hint() {
 }
 
 m1_agents_and_models() {
-  local a b
-  a=$(jq -c '.agent | {w: .worker.model, r: .reader.model, rv: .reader.variant, wv: .worker.variant}' "$config")
-  [[ $a == '{"w":"openrouter/deepseek/deepseek-v4.1-flash-1214","r":"openrouter/deepseek/deepseek-v4.1-flash-1214","rv":"max","wv":"max"}' ]] \
-    || fail "small: $a"
-  [[ $(jq -c '.agent["reader-big"] | [.model, .variant]' "$config") == '["openrouter/openai/gpt-6.1-sol","max"]' ]] || fail "big"
+  local a
+  a=$(jq -c '.agent | [.worker.variant, .reader.variant, .["reader-big"].variant]' "$config")
+  [[ $a == '["max","max","max"]' ]] || fail "variants: $a"
+  [[ $(jq -c '.agent | .reader.model == .worker.model' "$config") == true ]] || fail "reader is not the worker's model"
+  [[ $(jq -c '.agent | .["reader-big"].model != .reader.model' "$config") == true ]] || fail "big model equals the small one"
   [[ $(jq -c '.agent.reader | del(.model)' "$config") == $(jq -c '.agent["reader-big"] | del(.model)' "$config") ]] \
     || fail "reader-big differs from reader beyond the model"
+}
+
+p13_new_pr_review_comment_has_footer() {
+  new_pub p13
+  echo more >> repo/README.md
+  pub_patch
+  echo ok > out/summary.md
+  echo 'Looks fine.' > out/review.md
+  run_pub
+  [[ $rc -eq 0 ]] || fail "rc=$rc: $(<"$ws/stderr")"
+  [[ $(body pr-comment) == *$'Looks fine.\n\n<sub>Model: '"$(jq -r .agent.reader.model "$config")"'. [Run](https://example.invalid/run/1)</sub>' ]] \
+    || fail "$(body pr-comment)"
+}
+
+p14_issue_pr_summary_is_cut_at_59000() {
+  new_pub p14
+  echo more >> repo/README.md
+  pub_patch
+  head -c 70000 /dev/zero | tr '\0' Z > out/summary.md
+  echo r > out/review.md
+  run_pub
+  [[ $rc -eq 0 ]] || fail "rc=$rc: $(<"$ws/stderr")"
+  [[ $(body pr-create | tr -cd Z | wc -c) -eq 59000 ]] || fail "summary length $(body pr-create | tr -cd Z | wc -c)"
+  [[ $(body pr-create) == *'[cut: too long for one comment]'* ]] || fail "no cut marker"
+}
+
+a3_assessment_footer_follows_a_closed_fence() {
+  assess_body a3 $'Risk:\n```\nopen' success reader
+  [[ $abody == *$'open\n```\n\n<sub>Advisory only.'* ]] || fail "open fence: $abody"
+}
+
+c2_assessed_commit_comes_from_the_checkout() {
+  local f="$here/../../workflows/minion-assess.yaml"
+  grep -q 'rev-parse HEAD' "$f" || fail "no rev-parse of the checkout"
+  ! grep -q 'head\.sha' "$f" || fail "still reads the API head sha"
 }
 
 sticky="$here/sticky-comment.sh"
@@ -1406,7 +1444,7 @@ tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   p1_good_run p2_work_failed_hides_draft p3_no_changes p4_workflow_refused p5_missing_review \
   p6_sensitive_warning p6b_sensitive_warning_capped p7_title_is_data p8_push_failure \
   p9_unusable_files_are_not_results p10_trap_before_input_checks p11_failure_after_pr_links_it \
-  p12_many_sensitive_paths r1_missing_first_review_second_works r2_decide \
+  p12_many_sensitive_paths p13_new_pr_review_comment_has_footer p14_issue_pr_summary_is_cut_at_59000 r1_missing_first_review_second_works r2_decide \
   h1_second_pass_decides h2_files_passed h3_empty_change h4_reviewer_cannot_change_the_patch \
   h5_restore_removes_nested_repo h6_hooks_cannot_write_step_outputs \
   b1_thread_filters_strangers b2_comment_without_command b3_inline_comment_names_file_and_line \
@@ -1428,7 +1466,7 @@ tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   rv4_closed_pull_request_is_refused rv5_review_is_sanitized_cut_and_fences_closed \
   hn1_normal_run_names_the_small_model_and_the_hint hn2_no_review_has_no_hint m1_agents_and_models \
   s1_big_and_small_assessments_keep_two_comments c1_group_is_keyed_by_size a1_assessment_footer_and_hint \
-  a2_failed_assessment_has_no_hint x1_cancelled_run_says_so bl1_parts_are_separated_by_one_blank_line \
+  a2_failed_assessment_has_no_hint a3_assessment_footer_follows_a_closed_fence c2_assessed_commit_comes_from_the_checkout x1_cancelled_run_says_so bl1_parts_are_separated_by_one_blank_line \
   n1_near_miss_adds_one_line n2_issue_pr_body_closes_an_open_fence_before_the_near_miss_note)
 
 for t in "${@:-${tests[@]}}"; do

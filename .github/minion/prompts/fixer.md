@@ -18,7 +18,8 @@ Rules:
 3. Never edit anything under `.github/workflows/`. Never decrypt, create or change a
    SOPS-encrypted file.
 4. Do not commit, push or call the GitHub API.
-5. Run `pre-commit run --files <the files you changed>` and fix what it reports.
+5. Run `pre-commit run --files <the files you changed>` and fix what it reports. If a hook cannot
+   run here at all, say so in the summary and go on.
 
 Then update `agent-out/summary.md`, without @mentions, and end it with a section `### Review` that
 lists each finding and what you did about it.
