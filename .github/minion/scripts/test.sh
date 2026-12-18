@@ -1105,25 +1105,29 @@ q6_pr_check_comes_before_anything() {
 ro_case() {
   local got
   got=$(IS_PR=$1 COMMENT=$2 "$reviewonly")
-  [[ $got == "review_only=$3" ]] || fail "is_pr=$1 comment '$2': $got"
+  [[ $got == "review_only=$3"$'\n'"near_miss=${4:-false}" ]] || fail "is_pr=$1 comment '$2': $got"
 }
 
 ro1_review_only_decision() {
   ro_case true '/minion review' true
   ro_case true $' \t\n/minion review \r\n\n' true
   ro_case true $'/minion review\r\n' true
-  ro_case true '/minion review please' false
-  ro_case true '/minion Review' false
-  ro_case true '/minion review the README and fix it' false
+  ro_case true '/minion review please' false true
+  ro_case true '/minion Review' false true
+  ro_case true '/MINION REVIEW' false true
+  ro_case true '/minion review the README and fix it' false true
   ro_case true '/minion  review' false
   ro_case true '/minionreview' false
-  ro_case true $'/minion review\nand fix it' false
+  ro_case true $'/minion review\nand fix it' false true
   ro_case true $'x\n/minion review' false
   ro_case true '/minion' false
+  ro_case true '/minion fix it' false
   ro_case true '' false
   ro_case false '/minion review' false
+  ro_case false '/minion review please' false true
+  ro_case false '/minion Review' false true
   ro_case '' '/minion review' false
-  [[ $(IS_PR=true "$reviewonly") == review_only=false ]] || fail "unset comment"
+  [[ $(IS_PR=true "$reviewonly") == review_only=false$'\nnear_miss=false' ]] || fail "unset comment"
 }
 
 rv_run() { run_pub IS_PR=true N=34 REVIEW_ONLY=true HAS_CHANGES= "$@"; }
@@ -1235,6 +1239,157 @@ m1_agents_and_models() {
     || fail "reader-big differs from reader beyond the model"
 }
 
+sticky="$here/sticky-comment.sh"
+assessbody="$here/assess-body.sh"
+near="This ran as an instruction. To ask the bigger model for a review, comment exactly \`/minion review\`."
+nl=$'\n'
+
+mkdir "$tmp/sbin"
+cat > "$tmp/sbin/gh" <<'STUB'
+#!/usr/bin/env bash
+f=$GH_DIR/comments.json
+[[ -f $f ]] || echo '[]' > "$f"
+case "$*" in
+  "api --paginate "*) cat "$f" ;;
+  "api -X PATCH "*)
+    jq --argjson id "${4##*/}" --arg b "$(cat "${6#body=@}")" 'map(if .id == $id then .body = $b else . end)' "$f" > "$f.n"
+    mv "$f.n" "$f" ;;
+  "api -X POST "*)
+    jq --arg b "$(cat "${6#body=@}")" '. + [{id: (length + 100), user: {login: "minion[bot]"}, body: $b}]' "$f" > "$f.n"
+    mv "$f.n" "$f" ;;
+esac
+STUB
+chmod +x "$tmp/sbin/gh"
+
+run_sticky() {
+  printf '%s\n' "$2" > "$ws/body.md"
+  (cd "$ws" && env PATH="$tmp/sbin:$PATH" GH_DIR="$ws/gh" GH_TOKEN=x GH_REPO=o/r APP_SLUG=minion "${@:3}" "$sticky" 5 "$ws/body.md")
+}
+
+s1_big_and_small_assessments_keep_two_comments() {
+  ws=$tmp/s1
+  mkdir -p "$ws/gh"
+  run_sticky x 'small one'
+  run_sticky x 'big one' MARKER='<!-- agent-assessment-big -->'
+  [[ $(jq length "$ws/gh/comments.json") -eq 2 ]] || fail "count: $(<"$ws/gh/comments.json")"
+  run_sticky x 'small two'
+  [[ $(jq length "$ws/gh/comments.json") -eq 2 ]] || fail "count after small: $(<"$ws/gh/comments.json")"
+  [[ $(jq -r '.[0].body' "$ws/gh/comments.json") == 'small two'*'<!-- agent-assessment -->' ]] || fail "small not edited"
+  [[ $(jq -r '.[1].body' "$ws/gh/comments.json") == 'big one'*'<!-- agent-assessment-big -->' ]] || fail "big touched"
+  run_sticky x 'big two' MARKER='<!-- agent-assessment-big -->'
+  [[ $(jq length "$ws/gh/comments.json") -eq 2 && $(jq -r '.[1].body' "$ws/gh/comments.json") == 'big two'* \
+    && $(jq -r '.[0].body' "$ws/gh/comments.json") == 'small two'* ]] || fail "big edit: $(<"$ws/gh/comments.json")"
+}
+
+c1_group_is_keyed_by_size() {
+  local f="$here/../../workflows/minion-assess.yaml" g
+  g=$(grep -E '^  group: ' "$f")
+  [[ $g == '  group: minion-assess-${{ github.repository }}-${{ inputs.pr_number }}-${{ inputs.big }}' ]] || fail "group: $g"
+  grep -qE '^  cancel-in-progress: true$' "$f" || fail "no cancel line"
+  grep -qE "MARKER: \\$\\{\\{ inputs.big && '<!-- agent-assessment-big -->' \\|\\| '<!-- agent-assessment -->' \\}\\}" "$f" \
+    || fail "no marker per size"
+}
+
+assess_body() {
+  ws=$tmp/$1
+  mkdir -p "$ws/out"
+  [[ -z ${2-} ]] || printf '%s\n' "$2" > "$ws/out/assessment.md"
+  (cd "$ws" && env ASSESS_RESULT="$3" AGENT="$4" HEAD_SHA=0123456789abcdef0123456789abcdef01234567 \
+    RUN_URL=https://example.invalid/run/1 "$assessbody" out/assessment.md body.md) || fail "rc"
+  abody=$(<"$ws/body.md")
+}
+
+a1_assessment_footer_and_hint() {
+  assess_body a1 'Risk: low.' success reader
+  [[ $abody == $'Risk: low.\n\n<sub>Advisory only. Model: '"$(jq -r .agent.reader.model "$config")"'. Commit: 0123456. [Run](https://example.invalid/run/1)'" $hint</sub>" ]] \
+    || fail "small: $abody"
+  assess_body a1b 'Risk: low.' success reader-big
+  [[ $abody == $'Risk: low.\n\n<sub>Advisory only. Model: '"$(jq -r '.agent["reader-big"].model' "$config")"'. Commit: 0123456. [Run](https://example.invalid/run/1)</sub>' ]] \
+    || fail "big: $abody"
+}
+
+a2_failed_assessment_has_no_hint() {
+  assess_body a2 'Half.' failure reader
+  [[ $abody == 'The assessment run produced no result.'* && $abody != *'/minion review'* && $abody != *Half* \
+    && $abody == *"Model: $(jq -r .agent.reader.model "$config")."* ]] || fail "failed: $abody"
+  assess_body a2b '' success reader
+  [[ $abody == 'The assessment run produced no result.'* && $abody != *'/minion review'* ]] || fail "empty: $abody"
+}
+
+x1_cancelled_run_says_so() {
+  new_pub x1
+  echo more >> repo/README.md
+  pub_patch
+  echo ok > out/summary.md
+  run_pub WORK_RESULT=cancelled
+  [[ $rc -eq 0 && $(body issue-comment) == 'The run was cancelled; nothing was published.'* \
+    && $(body issue-comment) != *'failed'* ]] || fail "issue: $(body issue-comment)"
+  new_pr x1b
+  echo ok > out/summary.md
+  run_pub IS_PR=true N=34 WORK_RESULT=cancelled
+  [[ $(body issue-comment) == 'The run was cancelled; nothing was published.'* ]] || fail "pr: $(body issue-comment)"
+  new_pr x1c
+  echo ok > out/review.md
+  rv_run WORK_RESULT=cancelled
+  [[ $(body pr-comment) == 'The review was cancelled. [Run](https://example.invalid/run/1)' ]] || fail "review: $(body pr-comment)"
+  no_label || fail "label"
+}
+
+bl1_parts_are_separated_by_one_blank_line() {
+  local w r end want
+  w=$(jq -r .agent.worker.model "$config")
+  local i=0
+  for end in '' $'\n' $'\n\n\n'; do
+    new_pr "bl1-$((i++))"
+    echo more >> repo/README.md
+    pub_patch
+    printf 'Summary%s' "$end" > out/summary.md
+    printf 'Looks fine.%s' "$end" > out/review.md
+    run_pub IS_PR=true N=34
+    r=$(jq -r .agent.reader.model "$config")
+    want="Summary${nl}${nl}Review of the final version by $r. $hint${nl}${nl}Looks fine.${nl}${nl}<sub>Model: $w. [Run](https://example.invalid/run/1)</sub>"
+    [[ $(<"$ws/gh/pr-comment.body") == "$want" && $(tail -c 1 "$ws/gh/pr-comment.body" | od -An -tx1) == " 0a" ]] || fail "pr run '$end': $(<"$ws/gh/pr-comment.body")"
+    [[ $(grep -c '^$' "$ws/gh/pr-comment.body") -eq 3 ]] || fail "blank lines '$end'"
+  done
+  for end in '' $'\n' $'\n\n\n'; do
+    new_pr "bl1r-$((i++))"
+    printf 'Finding%s' "$end" > out/review.md
+    rv_run
+    want="Review of the whole pull request by $(jq -r '.agent["reader-big"].model' "$config").${nl}${nl}Finding${nl}${nl}Nothing was changed. To have findings fixed, comment \`/minion\` and say which.${nl}${nl}<sub>Model: $(jq -r '.agent["reader-big"].model' "$config"). [Run](https://example.invalid/run/1)</sub>"
+    [[ $(<"$ws/gh/pr-comment.body") == "$want" ]] || fail "review-only '$end': $(<"$ws/gh/pr-comment.body")"
+  done
+}
+
+n1_near_miss_adds_one_line() {
+  new_pr n1
+  echo more >> repo/README.md
+  pub_patch
+  printf 'Done' > out/summary.md
+  run_pub IS_PR=true N=34 NEAR_MISS=true
+  [[ $(body pr-comment) == "Done${nl}${nl}$near${nl}${nl}The final review produced"* \
+    && $(grep -c 'This ran as an instruction' "$ws/gh/pr-comment.body") -eq 1 ]] || fail "pr: $(body pr-comment)"
+  new_pr n1b
+  printf 'Which one?' > out/summary.md
+  run_pub IS_PR=true N=34 HAS_CHANGES=false NEAR_MISS=true
+  [[ $(body issue-comment) == "Which one?${nl}${nl}$near${nl}${nl}Reply with a comment"* ]] || fail "no changes: $(body issue-comment)"
+  new_pub n1c
+  printf 'Which one?' > out/summary.md
+  run_pub HAS_CHANGES=false NEAR_MISS=true
+  [[ $(body issue-comment) == "Which one?${nl}${nl}$near${nl}${nl}Reply with a comment"* ]] || fail "issue: $(body issue-comment)"
+  new_pub n1d
+  echo more >> repo/README.md
+  pub_patch
+  printf 'Done' > out/summary.md
+  run_pub NEAR_MISS=true
+  [[ $(body pr-create) == *"Done${nl}${nl}$near"* ]] || fail "issue pr body: $(body pr-create)"
+  new_pub n1e
+  echo more >> repo/README.md
+  pub_patch
+  printf 'Done' > out/summary.md
+  run_pub NEAR_MISS=false
+  [[ $(body pr-create) != *'This ran as'* ]] || fail "false positive"
+}
+
 tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   t5_sanitize_mentions t5b_sanitize_mention_evasions t6_sanitize_truncates t7_rename_into_workflows \
   t8_sanitize_missing_input t9_odd_path_names t10_deleted_workflow \
@@ -1262,7 +1417,10 @@ tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   ro1_review_only_decision rv1_review_only_publishes_the_review_and_nothing_else \
   rv2_missing_or_blank_review_is_no_result rv3_failed_job_is_no_result_and_not_nothing_published \
   rv4_closed_pull_request_is_refused rv5_review_is_sanitized_cut_and_fences_closed \
-  hn1_normal_run_names_the_small_model_and_the_hint hn2_no_review_has_no_hint m1_agents_and_models)
+  hn1_normal_run_names_the_small_model_and_the_hint hn2_no_review_has_no_hint m1_agents_and_models \
+  s1_big_and_small_assessments_keep_two_comments c1_group_is_keyed_by_size a1_assessment_footer_and_hint \
+  a2_failed_assessment_has_no_hint x1_cancelled_run_says_so bl1_parts_are_separated_by_one_blank_line \
+  n1_near_miss_adds_one_line)
 
 for t in "${@:-${tests[@]}}"; do
   ("$t")

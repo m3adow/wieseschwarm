@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: sticky-comment.sh <pr-number> <body-file>   (env: GH_TOKEN, GH_REPO, APP_SLUG)
+# Usage: sticky-comment.sh <pr-number> <body-file>   (env: GH_TOKEN GH_REPO APP_SLUG [MARKER])
 set -euo pipefail
 
 pr=${1:?usage: sticky-comment.sh <pr-number> <body-file>}
@@ -7,7 +7,7 @@ body=${2:?usage: sticky-comment.sh <pr-number> <body-file>}
 : "${GH_TOKEN:?}" "${GH_REPO:?}" "${APP_SLUG:?}"
 [[ $pr =~ ^[0-9]+$ ]] || { echo "not a PR number: $pr" >&2; exit 2; }
 
-marker='<!-- agent-assessment -->'
+marker=${MARKER:-'<!-- agent-assessment -->'}
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 { cat "$body"; printf '\n\n%s\n' "$marker"; } > "$tmp"

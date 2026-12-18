@@ -30,7 +30,7 @@ env:
   AGENT: ${{ inputs.big && 'reader-big' || 'reader' }}
 
 concurrency:
-  group: minion-assess-${{ github.repository }}-${{ inputs.pr_number }}
+  group: minion-assess-${{ github.repository }}-${{ inputs.pr_number }}-${{ inputs.big }}
   cancel-in-progress: true
 
 jobs:
@@ -132,14 +132,8 @@ jobs:
           ASSESS_RESULT: ${{ needs.assess.result }}
           HEAD_SHA: ${{ needs.assess.outputs.head_sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MARKER: ${{ inputs.big && '<!-- agent-assessment-big -->' || '<!-- agent-assessment -->' }}
         run: |
           scripts=agent/.github/minion/scripts
-          if [[ $ASSESS_RESULT != success ]] || ! "$scripts/sanitize.sh" out/assessment.md body.md; then
-            echo "The assessment run produced no result." > body.md
-          fi
-          model=$(jq -r --arg a "$AGENT" '.agent[$a].model' agent/.github/minion/opencode.json)
-          hint=''
-          [[ $AGENT != reader ]] || hint=" Comment \`/minion review\` for a second look by the bigger model."
-          printf '\n\n<sub>Advisory only. Model: %s. Commit: %s. [Run](%s)%s</sub>\n' \
-            "$model" "${HEAD_SHA:0:7}" "$RUN_URL" "$hint" >> body.md
+          "$scripts/assess-body.sh" out/assessment.md body.md
           "$scripts/sticky-comment.sh" "$PR" body.md
