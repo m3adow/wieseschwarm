@@ -164,7 +164,7 @@ fi
 pr=$(cd repo && gh pr create --head "$branch" --title "$TITLE" --body-file "$tmp/body.md" --reviewer "$OWNER")
 
 review_comment
-[[ -z $reviewed ]] || printf '%s\n\n<sub>Model: %s. [Run](%s)</sub>\n' "$(<"$tmp/c.md")" "$(model reader)" "$RUN_URL" > "$tmp/c2.md"
+[[ -z $reviewed ]] || printf '%s\n\n<sub>Model: %s. [Run](%s)</sub>\n' "$(cut_to 60000 < "$tmp/c.md")" "$(model reader)" "$RUN_URL" > "$tmp/c2.md"
 [[ -z $reviewed ]] || mv "$tmp/c2.md" "$tmp/c.md"
 gh pr comment "$pr" --body-file "$tmp/c.md" > /dev/null
 unlabel

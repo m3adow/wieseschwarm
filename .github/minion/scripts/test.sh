@@ -1254,6 +1254,17 @@ p13_new_pr_review_comment_has_footer() {
     || fail "$(body pr-comment)"
 }
 
+p15_new_pr_review_footer_follows_a_closed_fence() {
+  new_pub p15
+  echo more >> repo/README.md
+  pub_patch
+  echo ok > out/summary.md
+  printf 'Risk:\n```\nopen\n' > out/review.md
+  run_pub
+  [[ $rc -eq 0 ]] || fail "rc=$rc: $(<"$ws/stderr")"
+  [[ $(body pr-comment) == *$'open\n```\n\n<sub>Model: '* ]] || fail "$(body pr-comment)"
+}
+
 p14_issue_pr_summary_is_cut_at_59000() {
   new_pub p14
   echo more >> repo/README.md
@@ -1444,7 +1455,7 @@ tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   p1_good_run p2_work_failed_hides_draft p3_no_changes p4_workflow_refused p5_missing_review \
   p6_sensitive_warning p6b_sensitive_warning_capped p7_title_is_data p8_push_failure \
   p9_unusable_files_are_not_results p10_trap_before_input_checks p11_failure_after_pr_links_it \
-  p12_many_sensitive_paths p13_new_pr_review_comment_has_footer p14_issue_pr_summary_is_cut_at_59000 r1_missing_first_review_second_works r2_decide \
+  p12_many_sensitive_paths p13_new_pr_review_comment_has_footer p14_issue_pr_summary_is_cut_at_59000 p15_new_pr_review_footer_follows_a_closed_fence r1_missing_first_review_second_works r2_decide \
   h1_second_pass_decides h2_files_passed h3_empty_change h4_reviewer_cannot_change_the_patch \
   h5_restore_removes_nested_repo h6_hooks_cannot_write_step_outputs \
   b1_thread_filters_strangers b2_comment_without_command b3_inline_comment_names_file_and_line \

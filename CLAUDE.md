@@ -166,21 +166,23 @@ The OpenRouter account is set to "ZDR only". A host qualifies for a model only i
 
 Each workflow has two jobs. The first runs the model with a read-only token and without the App key. The second holds the App token, publishes the result and never runs model-driven code. The model's output therefore reaches only a `feature/issue-*` branch of the target repository, and every `pull_request` workflow there runs that code, so those workflows must hold read permissions only and no secrets.
 
+This repository is public, so its bot runs, logs and `agent-out` artifacts are readable by anyone. The bot reads only the owner's and its own text, but whatever the model writes into a log or artifact here is public.
+
 A run can be watched on its run page. Its working files stay for seven days as the artifact `agent-out`.
 
 To stop a run, use "Cancel workflow" on the run page or `gh run cancel <id> -R <repo>`. A cancelled issue run comments "The run was cancelled; nothing was published.", a cancelled `/minion review` comments "The review was cancelled.", and a cancelled assessment posts nothing. Issue runs queue one after another per issue or PR, while a newer assessment replaces an older one of the same size.
 
-The target repositories' callers run the workflows from `main`, so merging a new OpenCode version's Renovate PR here rolls it out to every target repo from the next run on. Before merging, check in a throwaway container that the agents still read `opencode.json` as intended. Run it from the root of a checkout of the Renovate branch; the container never sees the rest of the workstation:
+The target repositories' callers run the workflows from `main`, so merging a new OpenCode version's Renovate PR here rolls it out to every target repo from the next run on. Before merging, check in a throwaway container that the agents still read `opencode.json` as intended. Run it from the root of a checkout of the Renovate branch; the container sees none of the workstation's files, though it has network access:
 
 ```bash
-docker run --rm -v "$PWD/.github/minion/opencode.json:/cfg.json:ro" node:26-slim sh -c \
-  'npm i -g opencode-ai@<version> >/dev/null 2>&1 && for a in worker reader reader-big; do echo "== $a" >&2; OPENCODE_CONFIG=/cfg.json opencode debug agent "$a"; done' |
+docker run --rm --mount type=bind,source="$PWD/.github/minion/opencode.json",target=/cfg.json,readonly node:26-slim sh -c \
+  'npm i -g opencode-ai@<version> >/dev/null && for a in worker reader reader-big; do echo "== $a" >&2; OPENCODE_CONFIG=/cfg.json opencode debug agent "$a"; done' |
   jq -c '{model,variant}, (.permission[]|select(.permission=="edit")|[.pattern,.action])'
 ```
 
 Each agent must show its model and the variant `max`. `reader` and `reader-big` must deny edits except `agent-out/assessment.md` and `agent-out/review.md`. After merging, start one assessment by hand: `gh workflow run minion.yaml -R <repo> -f pr=<n>`.
 
-Secrets `AGENT_APP_PRIVATE_KEY` and `OPENROUTER_API_KEY` and the variable `AGENT_APP_CLIENT_ID` are set in each target repository. The `minion-scripts-test` hook runs `.github/minion/scripts/test.sh` when the scripts change.
+Secrets `AGENT_APP_PRIVATE_KEY` and `OPENROUTER_API_KEY` and the variable `AGENT_APP_CLIENT_ID` are set in each target repository. The `minion-scripts-test` hook runs `.github/minion/scripts/test.sh` when the scripts, the prompts, `opencode.json` or `workflows/minion-*` change.
 
 ## Renovate
 
