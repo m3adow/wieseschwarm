@@ -130,8 +130,17 @@
       "additionalBranchPrefix": "mariadb-cluster-",
       "commitMessageSuffix": "for the Galera cluster",
       "prBodyNotes": [
-        "A major version needs `updateStrategy.mariadbAutoUpgradeEnabled: true` first, and prefer an LTS line. See `kubernetes/01_infrastructure/mariadb-operator/CLAUDE.md`, \"Upgrades\"."
+        "A major version is migrated by `updateStrategy.mariadbAutoUpgradeEnabled: true`, which must stay set. Merge by hand after checking the last nightly backup. See `kubernetes/01_infrastructure/mariadb-operator/CLAUDE.md`, \"Upgrades\"."
       ]
+    },
+    {
+      "description": "MariaDB server and demo client: LTS lines only. From 12.3 on the .3 release of each major is the LTS; 11.8 is the server's line before it",
+      "matchFileNames": [
+        "kubernetes/01_infrastructure/mariadb-operator/config/**",
+        "kubernetes/02_applications/demo/**"
+      ],
+      "matchDepNames": ["mariadb"],
+      "allowedVersions": "/^(11\\.8|\\d+\\.3)\\./"
     },
     {
       "description": "OpenCode: a release can change the config format, and then the agents' permission rules would no longer apply, so never upgrade unattended",
