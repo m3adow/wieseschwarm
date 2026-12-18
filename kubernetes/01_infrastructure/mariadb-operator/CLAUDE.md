@@ -140,3 +140,23 @@ spec:
 
 The application connects to MaxScale at `mariadb-cluster-maxscale.mariadb.svc.cluster.local.:3306`
 using the credentials from the `my-app-mariadb-user` Secret.
+
+### Master-only route (port 3307)
+
+MaxScale has two listeners:
+
+| Port | Service               | Router                                       | Queries go to                                  |
+| ---- | --------------------- | -------------------------------------------- | ---------------------------------------------- |
+| 3306 | `rw-router`           | `readwritesplit`                             | writes to the master, most reads to the others |
+| 3307 | `rconn-master-router` | `readconnroute` with `router_options=master` | the master only                                |
+
+Use 3307 for an app that reads its own writes at once. On 3306 such a read can reach a node that
+has not applied the write yet (`wsrep_sync_wait=0`), and the app sees the old row. `causal_reads`,
+MaxScale's usual answer, does not support Galera in 23.08.
+
+The price: when the master changes, sessions on 3307 end instead of moving. Apps that connect per
+request, such as PHP ones, do not notice. All their reads also land on one node.
+
+A client needs the namespace label `netpol.wieseschwarm/mariadb-client: "true"` as for 3306, and its
+egress policy must name port 3307. A `User` gets 10 connections unless `maxUserConnections` says
+otherwise; an app with many workers needs more.

@@ -14,9 +14,13 @@ spec:
 
   storage:
     storageClassName: piraeus-replicated
-    size: 5Gi
+    size: 20Gi
 
   replicas: 3
+
+  myCnf: |
+    [mariadb]
+    innodb_buffer_pool_size=1G
 
   affinity:
     antiAffinityEnabled: true

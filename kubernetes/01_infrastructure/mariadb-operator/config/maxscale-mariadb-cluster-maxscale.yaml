@@ -30,6 +30,15 @@ spec:
       listener:
         port: 3306
         protocol: MariaDBProtocol
+    # Pins one node: rw-router may read from a node that lacks the last write, and
+    # MaxScale 23.08 has no causal_reads for Galera. See CLAUDE.md, "Master-only route".
+    - name: rconn-master-router
+      router: readconnroute
+      params:
+        router_options: master
+      listener:
+        port: 3307
+        protocol: MariaDBProtocol
 
   monitor:
     module: galeramon

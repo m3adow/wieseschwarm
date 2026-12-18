@@ -52,7 +52,7 @@ behaviour).
   them, for example by banning them.
 - **Apps that need a shared infra service opt in with a namespace label**, so this public
   directory never names private apps. Today: `netpol.wieseschwarm/mariadb-client: "true"`
-  → MaxScale 3306.
+  → MaxScale 3306 and 3307.
 - **Same-namespace traffic is never restricted.** Galera replication, DRBD between LINSTOR
   satellites (pod network, not hostNetwork) and Alloy clustering depend on it.
 
