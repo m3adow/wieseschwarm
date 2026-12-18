@@ -161,7 +161,7 @@ review_comment() {
     review_comment
     printf '%s%s\n\n%s\n\n%s\n' "$(cut_to 30000 < "$tmp/summary.md")" "$near" "$(cut_to 25000 < "$tmp/c.md")" "$footer"
   else
-    printf 'Closes #%s\n\n%s\n\n%s%s\n' "$N" "$footer" "$(cat "$tmp/summary.md")" "$near"
+    printf 'Closes #%s\n\n%s\n\n%s%s\n' "$N" "$footer" "$(cut_to 60000 < "$tmp/summary.md")" "$near"
   fi
 } > "$tmp/body.md"
 
