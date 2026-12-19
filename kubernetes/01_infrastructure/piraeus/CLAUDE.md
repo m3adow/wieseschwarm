@@ -51,6 +51,13 @@ LINSTOR.
   while a node is down or being rebuilt.
 - `volumeBindingMode: WaitForFirstConsumer` — PVC binding is deferred until a pod is scheduled,
   so LINSTOR can co-locate the primary replica with the consumer pod
+- **Smallest volume: 2Mi.** Measured 2026-12-19 on `piraeus-replicated` (ext4, the default):
+  requests of 1Mi and 2Mi both bind a 2Mi PV with a 2,742 KiB filesystem; 4Mi gives 6,550 KiB,
+  and 8Mi and 10Mi both give 10,261 KiB. A 1 MB write worked on every size. The filesystem follows
+  LINSTOR's allocation steps rather than the request, so it can be larger than requested. For a
+  small state volume, request what the data needs, at least 2Mi.
+- A pod pinned with `nodeName` never gets its volume: the scheduler skips the pod, so
+  `WaitForFirstConsumer` never picks a node. Use a `kubernetes.io/hostname` `nodeSelector`.
 
 ## Adding storage capacity
 
