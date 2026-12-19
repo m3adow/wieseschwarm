@@ -51,6 +51,17 @@ With three nodes for three members, a Galera member evicted by a drain has nowhe
 (`minAvailable: 50%`) then blocks the next eviction, so a second drain waits. Drain one node at a
 time and let the member rejoin (`Synced`, cluster size 3) before the next.
 
+## Volumes and the default StorageClass
+
+The data volumes (`storage-mariadb-cluster-*`) name `piraeus-replicated` in the MariaDB CR and
+were patched to `Retain` on 2026-12-19. The Galera config volumes (`galera-mariadb-cluster-*`,
+`galera.config.volumeClaimTemplate`) and MaxScale's (`storage-mariadb-cluster-maxscale-*`,
+`config.volumeClaimTemplate` in the MaxScale CR) name no class, keep `Delete`, and hold only what
+the operator writes. **Known regression:** if the operator ever recreates one of them, it gets the
+default class, now `Retain`, and its old volume stays `Released` until cleaned up
+(`piraeus/CLAUDE.md`). Naming `piraeus-replicated-no-retain` in those templates would change a
+StatefulSet's immutable volume templates, so they stay as they are.
+
 ## Stale status after node drains
 
 When a node drain evicts a Galera member, the `MariaDB` CR can stay at `Ready=False`

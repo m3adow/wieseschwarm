@@ -7,6 +7,20 @@ metadata:
     storageclass.kubernetes.io/is-default-class: "true"
 provisioner: linstor.csi.linbit.com
 allowVolumeExpansion: true
+# Immutable: changing it means deleting and recreating the class by hand (CLAUDE.md, "StorageClass").
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+parameters:
+  linstor.csi.linbit.com/storagePool: pool1
+  linstor.csi.linbit.com/placementCount: "2"
+---
+# For scratch volumes and content an app or operator rebuilds: deleted with its claim.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: piraeus-replicated-no-retain
+provisioner: linstor.csi.linbit.com
+allowVolumeExpansion: true
 reclaimPolicy: Delete
 volumeBindingMode: WaitForFirstConsumer
 parameters:

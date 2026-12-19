@@ -131,6 +131,9 @@ mariadb-operator's `Backup` type on this cluster.
 `/<folder>`, not `/data/<pvc>/<folder>`. The absolute path matches nothing: the job restored 0
 files and the `Restore` still reported success (2026-12-19).
 
+**A scratch volume for a restore uses `piraeus-replicated-no-retain`.** The default class keeps a
+deleted claim's volume (`piraeus/CLAUDE.md`), so a drill on it leaves its space behind.
+
 **`activeDeadlineSeconds: 1500` is required on `backup`, `prune` and `check`.** Without it a hung
 restic run never ends. restic 0.19.1, which k8up v2.16.1 ships, reaches B2 through blazer v0.7.2:
 any connection error on an upload counts as retryable, and blazer retries the same upload URL
