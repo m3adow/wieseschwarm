@@ -94,20 +94,23 @@ pod (the Secret is read at mount time), and only then revoke the old password.
 Why the order matters, **measured**: a refused password makes the driver send failed logins, and
 rclone retries each operation up to ten times. The server's brute-force protection counted 11
 attempts and then answered every login from that node with `429 Too Many Requests`, the new valid
-password included. The driver reaches the server over IPv6, and the server counts per IPv6 subnet,
-which the three nodes share, so the lockout covers the driver on all of them: a second node was
-already delayed by 25 seconds per request, the third was not tried. Pods are IPv4-only and were
-not affected. A typo in a new consumer's Secret has the same effect.
+password included. A typo in a new consumer's Secret has the same effect. How far the lockout
+reaches depends on the address the server counts:
+
+- **Server in the cluster (today):** the driver reaches it over IPv4 through its Service, and the
+  server sees each node by its own pod-network address (measured 2026-12-19). A lockout covers the
+  mounts of one node.
+- **Server outside, over IPv6 (measured 2026-11-27):** the server counts per IPv6 subnet, which
+  the three nodes share, so the lockout covered the driver on all of them: a second node was
+  already delayed by 25 seconds per request. Pods are IPv4-only and were not affected.
 
 Recovery:
 
 1. Fix the Secret.
-2. Look up one node's global IPv6 address: `talosctl -n <node> get addresses`. Do not write it
-   down anywhere; its prefix is not public knowledge.
-3. On the server, look up and clear the lockout for that address; the commands are in the
-   applications submodule's `CLAUDE.md`. Checking the nodes' IPv4 addresses shows nothing and
-   resets nothing.
-4. Restart the consumer pod.
+2. On the server, look up and clear the lockout for the node's address as the server sees it; the
+   addresses and the commands are in the applications submodule's `CLAUDE.md`. Checking the
+   nodes' LAN addresses shows nothing and resets nothing.
+3. Restart the consumer pod.
 
 What a consumer sees when its credentials are refused, **measured:** reads fail with
 `Input/output error` within seconds, creating and opening files about 20 seconds later.
@@ -335,9 +338,12 @@ the mount's age as a label and so creates a new series with every scrape.
 ## Network path
 
 Driver and controller pods run on the host network. NetworkPolicies do not apply to them; the
-namespace carries the baseline policies by convention only. Connections to the server leave with
-the node's own addresses, today over IPv6 (**measured**). If the server moves or its address
-changes, repeat the acceptance test.
+namespace carries the baseline policies by convention only. The server runs in the cluster: the
+driver reaches it over IPv4 by its Service name, from the node's pod-network address
+(**measured** 2026-12-18; until then it left over IPv6 to a server outside). The server's own
+namespace must therefore admit the nodes, LAN and pod-network addresses, in an ingress policy.
+The rclone remote's URL is the Service address, so the path needs neither the router, its DNS nor
+an ingress controller. If the server moves or its address changes, repeat the acceptance test.
 
 **Port 5572 is open on every node on purpose.** The driver's metrics endpoint listens there on all
 of the node's addresses, plain HTTP, no authentication. It serves `/metrics` only, but that names

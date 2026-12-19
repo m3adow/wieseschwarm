@@ -126,6 +126,11 @@ restore pod running as the application's uid cannot create anything in it: resti
 `backups.k8up.io` and `restores.k8up.io` with `kubectl`: the short name `backups` resolves to
 mariadb-operator's `Backup` type on this cluster.
 
+**`restoreFilter` is relative to the backed-up path.** k8up v2.16.1 runs
+`restic restore <snapshot>:/data/<pvc> --include <restoreFilter>`, so one folder of a volume is
+`/<folder>`, not `/data/<pvc>/<folder>`. The absolute path matches nothing: the job restored 0
+files and the `Restore` still reported success (2026-12-19).
+
 **`activeDeadlineSeconds: 1500` is required on `backup`, `prune` and `check`.** Without it a hung
 restic run never ends. restic 0.19.1, which k8up v2.16.1 ships, reaches B2 through blazer v0.7.2:
 any connection error on an upload counts as retryable, and blazer retries the same upload URL
@@ -315,7 +320,8 @@ deadline's SIGTERM reaches it and it removes its lock.
 
 **Still not covered:** whether a restore works. Reading every pack proves the data is intact and
 that the key and the password open it. It does not prove that the snapshot holds the right files or
-that they come back with usable owners. One manual restore test has been run (2026-10-15, one
-application): a fresh snapshot of the volume and of an application-aware database dump, restored
-into a scratch volume, passed the application's own integrity checks. There is still no periodic
-restore drill.
+that they come back with usable owners. Two manual restore tests have been run. 2026-10-15, one
+application: a fresh snapshot of the volume and of an application-aware database dump, restored
+into a scratch volume, passed the application's own integrity checks. 2026-12-19, a second
+application: one volume in full and one folder of another, restored into a scratch namespace,
+matched the live file counts and bytes exactly. There is still no periodic restore drill.
