@@ -150,7 +150,10 @@ All Applications use `CreateNamespace=true`; ArgoCD creates namespaces on-demand
 
 ## Storage
 
-Two StorageClasses exist. `piraeus-replicated` keeps application data on the nodes' own disks.
+Three StorageClasses exist. `piraeus-replicated` (the default) keeps application data on the
+nodes' own disks and keeps a volume when its claim is deleted; `piraeus-replicated-no-retain` is
+the same for scratch volumes and rebuildable content, and deletes the volume with its claim
+(`kubernetes/01_infrastructure/piraeus/CLAUDE.md`).
 `rclone` mounts a folder of a remote storage, here a folder on a WebDAV server, for files that
 must also be reachable outside the cluster; that data never lives in the cluster. A volume of
 class `rclone` comes with rules of its own: one remote name per PVC, `fsGroup` equal to

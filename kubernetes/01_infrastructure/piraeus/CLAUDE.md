@@ -41,7 +41,16 @@ LINSTOR.
 
 ## StorageClass
 
-`piraeus-replicated` is the cluster default (`is-default-class: true`):
+Two classes, identical except for `reclaimPolicy` (`storageclass-piraeus.yaml`):
+
+- **`piraeus-replicated`**, the cluster default (`is-default-class: true`), `Retain`: a deleted
+  claim leaves its volume and its disk space behind. Use it for anything that holds data an app
+  can't rebuild.
+- **`piraeus-replicated-no-retain`**, `Delete`: the volume goes with its claim. Use it for scratch
+  volumes, restore drills, tests, and content an app or operator rebuilds (a cache, a queue, a
+  copy synced from elsewhere).
+
+Both share these settings:
 
 - `storagePool: pool1` — references the pool name configured above
 - `placementCount: "2"` — each volume gets two diskful DRBD replicas on distinct nodes, and
@@ -58,6 +67,33 @@ LINSTOR.
   small state volume, request what the data needs, at least 2Mi.
 - A pod pinned with `nodeName` never gets its volume: the scheduler skips the pod, so
   `WaitForFirstConsumer` never picks a node. Use a `kubernetes.io/hostname` `nodeSelector`.
+
+**`reclaimPolicy` is immutable.** The API refuses to change it on an existing StorageClass, so an
+ArgoCD sync that tries fails. Changing it means deleting the class by hand while the `piraeus`
+Application is paused (`argocd.argoproj.io/skip-reconcile=true`), then resuming so ArgoCD
+recreates it. Deleting a class touches no claim or volume. That is how `piraeus-replicated`
+switched from `Delete` to `Retain` on 2026-12-19.
+
+**A volume keeps the policy it was created with.** The switch changed no existing volume; data
+volumes were patched to `Retain` one by one, and the applications' rebuildable claims were
+recreated on `piraeus-replicated-no-retain` right after it. A claim's class can't
+change either, so claims made before the switch keep naming `piraeus-replicated` in git.
+
+**Known regression:** the MariaDB operator's config volumes name no class, so one it recreates
+gets `Retain` and leaves its old volume `Released` (`mariadb-operator/CLAUDE.md`). Any other claim
+for rebuildable content that still names `piraeus-replicated` behaves the same: switch its manifest
+to `piraeus-replicated-no-retain` when it is next recreated.
+
+**Cleaning up a `Released` volume.** `KubePersistentVolumeReleased` (warning) fires once a volume
+has stayed `Released` for a day. If its data is no longer needed, set its policy to `Delete`; the
+CSI driver then deletes the volume and its LINSTOR resource definition (named like the PV):
+
+```bash
+kubectl patch pv <pv> --type=merge -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}'
+```
+
+Never `kubectl delete pv` a `Retain` volume: that removes only the Kubernetes object and leaves
+the LINSTOR resource and its space behind.
 
 ## Adding storage capacity
 

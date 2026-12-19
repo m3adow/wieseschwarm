@@ -86,6 +86,7 @@ spec:
                 - "kube_job_status_completion_time"
                 - "kube_job_status_start_time"
                 - "kube_node_status_condition"
+                - "kube_persistentvolume_status_phase"
                 - "kube_pod_container_status_last_terminated_reason"
                 - "kube_pod_container_status_restarts_total"
                 - "kube_pod_owner"
