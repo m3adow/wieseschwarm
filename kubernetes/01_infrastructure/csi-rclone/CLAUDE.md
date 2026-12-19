@@ -126,8 +126,9 @@ be harmless, but upstream issue #64 calls that a bug. If a release ever makes it
 would wipe the remote folder, the only copy, as soon as its PVC goes. With `Retain` no driver
 version can do that.
 
-The price: a removed consumer leaves a `Released` PV behind. Deleting it is safe for the same
-reason (**measured:** folder and files stayed):
+The price: a removed consumer leaves a `Released` PV behind, and `KubePersistentVolumeReleased`
+(warning) reports it after a day. Deleting it is safe for the same reason (**measured:** folder
+and files stayed). Never patch it to `Delete`, which the cleanup recipe for Piraeus volumes does:
 
 ```bash
 kubectl get pv -o json | jq -r '.items[]

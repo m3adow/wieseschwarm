@@ -11,8 +11,13 @@ spec:
     - name: kubernetes-storage
       rules:
         # Retain keeps a deleted claim's volume and its disk space without telling anyone.
+        # max by and max_over_time: a new kube-state-metrics pod (another instance label) or a short
+        # scrape gap would otherwise restart the day-long timer and send a false RESOLVED.
         - alert: KubePersistentVolumeReleased
-          expr: kube_persistentvolume_status_phase{phase="Released"} == 1
+          expr: |
+            max by (persistentvolume) (
+              max_over_time(kube_persistentvolume_status_phase{phase="Released"}[15m])
+            ) == 1
           for: 1d
           labels:
             severity: warning
@@ -20,5 +25,7 @@ spec:
             summary: "Volume {{ $labels.persistentvolume }} has been left Released for a day."
             description: >-
               Its claim is gone, and reclaimPolicy Retain kept the volume and its disk space.
-              Delete it with the recipe in kubernetes/01_infrastructure/piraeus/CLAUDE.md, or
-              bind it to a new claim if the data is still needed.
+              Piraeus volumes: delete it, or bind it to its claim again, with the recipes in
+              kubernetes/01_infrastructure/piraeus/CLAUDE.md. rclone volumes: kubectl delete pv,
+              never patch them to Delete (kubernetes/01_infrastructure/csi-rclone/CLAUDE.md,
+              "Reclaim policy").

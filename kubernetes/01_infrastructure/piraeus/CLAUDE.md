@@ -69,10 +69,21 @@ Both share these settings:
   `WaitForFirstConsumer` never picks a node. Use a `kubernetes.io/hostname` `nodeSelector`.
 
 **`reclaimPolicy` is immutable.** The API refuses to change it on an existing StorageClass, so an
-ArgoCD sync that tries fails. Changing it means deleting the class by hand while the `piraeus`
-Application is paused (`argocd.argoproj.io/skip-reconcile=true`), then resuming so ArgoCD
-recreates it. Deleting a class touches no claim or volume. That is how `piraeus-replicated`
-switched from `Delete` to `Retain` on 2026-12-19.
+ArgoCD sync that tries fails. Changing it: pause the `piraeus` Application
+(`argocd.argoproj.io/skip-reconcile=true`), merge, wait until ArgoCD has seen the merge commit
+(any Application on `main` shows it as its sync revision), delete the class, then resume with a
+hard refresh in the same call, and check the recreated class's `reclaimPolicy`:
+
+```bash
+kubectl -n argocd annotate application piraeus argocd.argoproj.io/skip-reconcile- argocd.argoproj.io/refresh=hard --overwrite
+kubectl get sc piraeus-replicated -o jsonpath='{.reclaimPolicy}'
+```
+
+Deleting a class touches no claim or volume. On 2026-12-19, when `piraeus-replicated` switched
+from `Delete` to `Retain`, the first resume had no hard refresh: ArgoCD synced from its cached old
+commit and recreated the class with `Delete`, so for about nine minutes the default deleted
+volumes again, and every retry then failed on the immutable field. Deleting the class once more
+and syncing at the merge commit fixed it.
 
 **A volume keeps the policy it was created with.** The switch changed no existing volume; data
 volumes were patched to `Retain` one by one, and the applications' rebuildable claims were
@@ -92,8 +103,26 @@ CSI driver then deletes the volume and its LINSTOR resource definition (named li
 kubectl patch pv <pv> --type=merge -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}'
 ```
 
-Never `kubectl delete pv` a `Retain` volume: that removes only the Kubernetes object and leaves
-the LINSTOR resource and its space behind.
+Never `kubectl delete pv` a Piraeus volume: that removes only the Kubernetes object and leaves
+the LINSTOR resource and its space behind. `rclone` volumes are the opposite: delete their PV,
+never patch them to `Delete` (`csi-rclone/CLAUDE.md`, "Reclaim policy").
+
+**Getting a `Released` volume back.** A `Released` PV keeps the UID of its deleted claim, so a
+recreated claim of the same name binds a fresh, empty volume instead (tested 2026-12-19). For an
+app under ArgoCD, which recreates a deleted claim at once:
+
+1. Pause the app (`argocd.argoproj.io/skip-reconcile=true`) and scale its workload to 0.
+2. If the claim was already recreated, delete it and clean up its new, empty volume with the
+   recipe above.
+3. Clear the old volume's claim UID. The PV turns `Available`, reserved for the claim's namespace
+   and name:
+
+   ```bash
+   kubectl patch pv <old pv> --type=json -p '[{"op":"remove","path":"/spec/claimRef/uid"},{"op":"remove","path":"/spec/claimRef/resourceVersion"}]'
+   ```
+
+4. Resume the app. ArgoCD recreates the claim, it binds the old volume, and the workload starts on
+   the old data.
 
 ## Adding storage capacity
 
