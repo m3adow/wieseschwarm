@@ -45,11 +45,6 @@ repos:
         # files/ holds payloads, patch files are partial manifests
         exclude: (/files/|-patch[-.])
         stages: ["pre-push"]
-  # Local hook instead of the upstream kube-linter-docker hook: upstream
-  # hardcodes a stale image tag in its entry (v0.6.4), independent of the
-  # pinned rev. The tag below is tracked by a Renovate regex manager.
-  # require_serial keeps all files in one invocation so cross-resource
-  # checks (e.g. dangling-service) see Services and Deployments together.
   - repo: local
     hooks:
       - id: files-dir
@@ -58,6 +53,11 @@ repos:
         entry: Move it into files/ next to the kustomization.yaml that uses it (netpol expectations into policies/), see "Non-manifest files" in kubernetes/CLAUDE.md
         files: ^kubernetes/
         exclude: (\.ya?ml$|/(files|policies)/|(^|/)(CLAUDE|README)\.md$)
+      # Local hook instead of the upstream kube-linter-docker hook: upstream
+      # hardcodes a stale image tag in its entry (v0.6.4), independent of the
+      # pinned rev. The tag below is tracked by a Renovate regex manager.
+      # require_serial keeps all files in one invocation so cross-resource
+      # checks (e.g. dangling-service) see Services and Deployments together.
       - id: kube-linter
         name: kube-linter
         language: docker_image
