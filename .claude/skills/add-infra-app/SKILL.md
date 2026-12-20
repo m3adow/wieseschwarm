@@ -12,7 +12,7 @@ Ask the user (if not already provided via $ARGUMENTS):
 1. **Component name** — e.g., `prometheus`, `external-dns`
 2. **Pattern** — which fits best?
    - **Helm + config** (most common): Helm chart installs the operator; separate `config/` Application manages CRs. Use when the chart installs CRDs or an operator that custom resources depend on.
-   - **Helm only**: Single Application with inline values. Use for simple components with no custom CRs.
+   - **Helm only**: Single Application, values in `files/values.yaml`. Use for simple components with no custom CRs.
    - **Config only**: Single Application pointing to a `kustomization.yaml` with plain manifests. Use when no Helm chart is involved.
 3. **Helm chart details** (if using Helm): repo URL, chart name, version constraint (e.g., `1.x`)
 4. **Namespace** — what namespace should the component live in?
