@@ -243,7 +243,7 @@ An app's `PrometheusRule` can also read cluster-standard series from kube-state-
 
 ## Public exposure (Cloudflare Tunnel + external-dns)
 
-Public internet exposure runs through a Cloudflare Tunnel (`cloudflared`, 2 replicas) to Traefik. Tunnel routing is **git-managed** in the cloudflared ConfigMap: one wildcard ingress rule per public zone (`*.wieseclan.eu.org`, `*.wieseclan.de` → `https://traefik-internal.traefik.svc.cluster.local.:8444`, `noTLSVerify: true`) routes everything to Traefik's `tunnel` entrypoint, so per-app exposure never touches the tunnel config.
+Public internet exposure runs through a Cloudflare Tunnel (`cloudflared`, 2 replicas) to Traefik. Tunnel routing is **git-managed** in the cloudflared ConfigMap (`01_infrastructure/cloudflared/files/config.yaml`): one wildcard ingress rule per public zone (`*.wieseclan.eu.org`, `*.wieseclan.de` → `https://traefik-internal.traefik.svc.cluster.local.:8444`, `noTLSVerify: true`) routes everything to Traefik's `tunnel` entrypoint, so per-app exposure never touches the tunnel config.
 
 **Caution:** the tunnel runs with a token, but its remote configuration is empty ("Published application routes" in the Zero Trust dashboard shows none), which is why the local config file applies. Never add routes in the dashboard — a non-empty remote configuration takes precedence and the git-managed ConfigMap would be silently ignored (cloudflare/cloudflared#633).
 
