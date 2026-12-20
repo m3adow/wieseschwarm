@@ -18,4 +18,5 @@ resources:
   - prometheusrule-k8up-logs.yaml
   - prometheusrule-kube-network-policies.yaml
   - prometheusrule-mariadb.yaml
+  - prometheusrule-mariadb-logs.yaml
   - prometheusrule-series-budget.yaml

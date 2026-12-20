@@ -45,6 +45,12 @@ spec:
           memory: 128Mi
     serviceMonitor:
       enabled: false
+    # The operator's defaults, named because cronjob-mariadb-slow-log-count.yaml logs in with them.
+    username: mariadb-cluster-metrics
+    passwordSecretKeyRef:
+      name: mariadb-cluster-metrics-password
+      key: password
+      generate: true
 
   affinity:
     antiAffinityEnabled: true

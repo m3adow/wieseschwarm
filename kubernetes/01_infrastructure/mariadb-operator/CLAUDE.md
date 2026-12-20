@@ -146,6 +146,21 @@ members instead and keeps only `mysql_up` and `mysql_global_status_slow_queries`
   than one scrape interval can still slip through and fire it.
 - `MariaDBMetricsAbsent`: no member reported for 15 minutes, so the first rule is blind.
 
+**Reminder to empty it.** The exporter can't count the table's rows: for a CSV table
+`information_schema` reports `TABLE_ROWS` 2 and `DATA_LENGTH` 0 whatever it holds (tested with
+11.8.10, empty, after 1 and 5 slow queries, after `TRUNCATE`). So the CronJob
+`mariadb-slow-log-count` runs `SELECT COUNT(*)` on each member hourly at :47 and logs one JSON line
+per member, counts only, as the exporter's user (`mariadb-cluster-metrics`, Secret
+`mariadb-cluster-metrics-password`, both named in the CR for it). Two LogQL rules in
+`grafana-alloy/cluster-rules/prometheusrule-mariadb-logs.yaml`:
+
+- `MariaDBSlowLogNotEmptied`: every count of the last 7 days found rows on a member. Emptying the
+  table clears it with the next count. The nightly dump's rows alone would trigger it a week after
+  the last `TRUNCATE`: that is the reminder working.
+- `MariaDBSlowLogCountMissing`: no count line for 3 hours (plus 1 h `for`), so the first is blind.
+
+`files/mariadb-slow-log-count.test.sh` tests the script against a stub client.
+
 The exporter logs in as `mariadb-cluster-metrics`, a `User` and `Grant` the operator creates with
 a generated password, and reaches the members through the baseline's same-namespace rule. Alloy
 reaches it through `network-policies/mariadb/networkpolicy-allow-alloy-metrics.yaml`.

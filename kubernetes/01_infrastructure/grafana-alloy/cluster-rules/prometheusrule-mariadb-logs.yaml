@@ -1,0 +1,46 @@
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: mariadb-logs
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: grafana-alloy
+    ruler: loki
+spec:
+  groups:
+    - name: mariadb-slow-log
+      interval: 15m
+      rules:
+        # LogQL over the hourly lines of the CronJob mariadb-slow-log-count. A single empty count
+        # in the window clears it, so emptying the table resolves it at once. `|-`: see k8up-logs.
+        - alert: MariaDBSlowLogNotEmptied
+          expr: |-
+            min by (member) (min_over_time(
+              {namespace="mariadb", container="slow-log-count"}
+                |= "slow_log_rows"
+                | json
+                | drop instance, pod, service_instance_id, detected_level
+                | unwrap slow_log_rows | __error__="" [7d]
+            )) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "mysql.slow_log on {{ $labels.member }} has not been emptied for a week"
+            description: >-
+              Every hourly count of the last 7 days found rows in mysql.slow_log on
+              {{ $labels.member }} ({{ $value }} at the least). Read the slow queries, then empty
+              the table, as kubernetes/01_infrastructure/mariadb-operator/CLAUDE.md
+              ("Slow query log") shows.
+        - alert: MariaDBSlowLogCountMissing
+          expr: |-
+            absent_over_time({namespace="mariadb", container="slow-log-count"} |= "slow_log_rows" [3h])
+          # Hourly CronJob: right after a merge it needs up to an hour for its first line.
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "The MariaDB slow-log count has not run for 3 hours"
+            description: >-
+              No line from the CronJob mariadb-slow-log-count reached Loki for 3 hours, so
+              MariaDBSlowLogNotEmptied is blind. Check the CronJob in namespace mariadb.
