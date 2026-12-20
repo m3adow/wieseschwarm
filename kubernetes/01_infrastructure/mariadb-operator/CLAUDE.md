@@ -117,6 +117,23 @@ non-current version for good.
   implicitly and outside git; the explicit job is the choice (user, 2026-12-20). The namespace has no
   egress policies, so the job reaches B2 as it is.
 
+## Slow query log
+
+Since 2026-12-20 every member records statements that take more than 1 s (`long_query_time=1`)
+in the CSV table `mysql.slow_log` (`log_output=TABLE`), not in a file:
+
+- **Why not a file:** it would grow on the 20Gi data volume with nothing to rotate it.
+- **Why not stderr:** Loki would carry the query text, which can name files and people, to
+  Grafana Cloud. The table keeps it in the cluster.
+- **Per member:** Galera replicates InnoDB tables only, so each member holds its own slow log.
+  Clients on MaxScale port 3307 send everything to the primary, so look there first.
+
+```bash
+for p in 0 1 2; do kubectl -n mariadb exec mariadb-cluster-$p -c mariadb -- sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -t -e "SELECT start_time, query_time, rows_examined, db, LEFT(sql_text, 120) AS query FROM mysql.slow_log ORDER BY start_time DESC LIMIT 10"'; done
+```
+
+`TRUNCATE mysql.slow_log` empties it once a look is done.
+
 ## Volumes and the default StorageClass
 
 The data volumes (`storage-mariadb-cluster-*`) name `piraeus-replicated` in the MariaDB CR and

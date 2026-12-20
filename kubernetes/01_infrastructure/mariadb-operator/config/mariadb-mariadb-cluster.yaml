@@ -24,6 +24,11 @@ spec:
     innodb_buffer_pool_size=1G
     # The 96 MiB default is below the 128 MB a client's setup check expects.
     innodb_log_file_size=256M
+    # Queries over 1 s go to the table mysql.slow_log of each member: a file would grow unrotated on
+    # the data volume, stderr would carry query text to Loki (CLAUDE.md, "Slow query log").
+    slow_query_log=1
+    long_query_time=1
+    log_output=TABLE
 
   affinity:
     antiAffinityEnabled: true
