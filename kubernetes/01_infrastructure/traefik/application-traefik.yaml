@@ -41,6 +41,13 @@ spec:
         ports:
           web:
             asDefault: true
+            # Stands in for Cloudflare's "Always Use HTTPS" for names the LAN resolves to Traefik.
+            http:
+              redirections:
+                entryPoint:
+                  to: websecure
+                  scheme: https
+                  permanent: true
           websecure:
             asDefault: true
             http:
