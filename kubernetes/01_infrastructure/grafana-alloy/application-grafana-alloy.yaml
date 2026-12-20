@@ -58,7 +58,8 @@ spec:
 
         # metricsTuning is scoped per SOURCE on this feature — there is no top-level
         # clusterMetrics.metricsTuning key in the chart's schema, so we go per-source.
-        # Each source ships only what PromQL rules read; see this dir's CLAUDE.md.
+        # Each source ships only what PromQL rules read, plus the right-sizing set (usage, requests,
+        # limits per container); see this dir's CLAUDE.md.
         # Never empty an includeMetrics: with no keep-list the chart ships every metric.
         clusterMetrics:
           enabled: true
@@ -87,6 +88,8 @@ spec:
                 - "kube_job_status_start_time"
                 - "kube_node_status_condition"
                 - "kube_persistentvolume_status_phase"
+                - "kube_pod_container_resource_limits"
+                - "kube_pod_container_resource_requests"
                 - "kube_pod_container_status_last_terminated_reason"
                 - "kube_pod_container_status_restarts_total"
                 - "kube_pod_owner"
@@ -105,6 +108,7 @@ spec:
               useDefaultAllowList: false
               includeMetrics:
                 - "container_cpu_usage_seconds_total"
+                - "container_memory_working_set_bytes"
                 - "container_network_transmit_bytes_total"
 
         # node-exporter is a SEPARATE feature from clusterMetrics — clusterMetrics has

@@ -338,6 +338,21 @@ app, which is not used here. With them the cluster sent about 7,200 billed serie
 free tier's 10,000; with the keep-lists it sends about 2,000 (2026-11-23). `kubeletResource`
 and `selfReporting` are off for the same reason: no rule reads their series.
 
+**The one exception is right-sizing** (user, 2026-12-20): `container_cpu_usage_seconds_total` and
+`container_memory_working_set_bytes` (cadvisor) plus `kube_pod_container_resource_requests` and
+`kube_pod_container_resource_limits` (kube-state-metrics) are kept for dashboards, so usage can be
+compared with requests and limits per container over weeks. About 650 series. Memory per
+container, as a fraction of its request:
+
+```promql
+max_over_time(container_memory_working_set_bytes{container!="", container!="POD"}[7d])
+  / on (namespace, pod, container) group_left
+kube_pod_container_resource_requests{resource="memory"}
+```
+
+The VPA's own view (target, upper bound) is not a metric: kube-state-metrics no longer exports VPA
+objects, so read it with `kubectl -n <ns> describe vpa`.
+
 **A rule that reads a metric from one of these sources adds it to that source's
 `includeMetrics` in the same change.** That holds for rules in `cluster-rules/` and for an
 application's `PrometheusRule` in the applications submodule alike. A rule on a metric that is
