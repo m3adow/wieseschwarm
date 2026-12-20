@@ -255,7 +255,7 @@ Public internet exposure runs through a Cloudflare Tunnel (`cloudflared`, 2 repl
 | CNAME target     | `0c7f5b3b-6179-4d8a-beff-954e8e87e37c.cfargotunnel.com`    |
 | Public DNS zones | `wieseclan.eu.org`, `wieseclan.de` (Cloudflare, Free plan) |
 
-**To expose an application publicly**, add an IngressRoute with the external-dns target annotation — nothing else:
+**To expose an application publicly**, add an IngressRoute with the external-dns target annotation, listed on `websecure` and `tunnel`. The only other step is the router-side DNS entry that keeps home traffic local (split horizon, see the constraints):
 
 ```yaml
 ---
@@ -268,9 +268,10 @@ metadata:
     external-dns.kubernetes.io/target: "0c7f5b3b-6179-4d8a-beff-954e8e87e37c.cfargotunnel.com"
 spec:
   entryPoints:
+    - websecure
     - tunnel
   routes:
-    - match: Host(`<app>.wieseclan.eu.org`)
+    - match: Host(`<app>.wieseclan.de`)
       kind: Rule
       services:
         - name: <service>
@@ -288,7 +289,8 @@ external-dns (wave -1, `sources: [traefik-proxy]`) sees the IngressRoute and cre
 - **The `tunnel` entrypoint trusts `X-Forwarded-For`**, because only the cloudflared pods can reach it (`network-policies/traefik/networkpolicy-allow-cloudflared-tunnel.yaml`). Cloudflare appends the client address to whatever the client sent, and Traefik appends the cloudflared pod's, so the right-most entry before the proxies is the real client: apps behind it may act on it, for example by banning it. A trusted entrypoint passes client-sent forwarding headers through, so its middleware `strip-client-forwarding` deletes `X-Forwarded-Host`, `-Method`, `-Prefix`, `-Uri`, the two TLS client-cert headers and `X-Real-Ip` (which is therefore absent), and pins `X-Forwarded-Port` to 443; `aliasHeadersStrategy: delete` drops aliases such as `X_Real_Ip`. A header Traefik doesn't manage passes unchanged on every entrypoint, so `websecure` deletes `CF-Connecting-IP` and, with the same `aliasHeadersStrategy`, aliases such as `Cf_Connecting_Ip`: only the tunnel path carries Cloudflare's value. It is served by the ClusterIP Service `traefik-internal`, not the LoadBalancer. Besides cloudflared, processes and hostNetwork pods on Traefik's own node reach it too (`allow-own-node`).
 - **`wieseclan.de` also holds records the cluster does not manage**, mail among them. external-dns touches only records it owns (TXT registry, prefix `_external-dns.`). If a name already has a record that it does not own, it leaves that record alone and the new hostname never reaches the tunnel; delete the old record by hand first.
 - The Cloudflare API token of cert-manager and external-dns needs `Zone: DNS: Edit` on both zones.
-- A public route lists only `tunnel`; public hostnames don't resolve to the LAN IP, so `websecure` would serve nobody. The public routes that predate the entrypoint still list both. The exception is a name the router's DNS rewrites to Traefik for LAN clients (split horizon): it gets a second route on `websecure` with `lan-clients-only` and its own cert-manager Certificate.
+- **A public route lists `websecure` and `tunnel`** (split horizon). For main-LAN clients the router's DNS answers the Traefik LB address for every public `*.wieseclan.de` name, so home traffic stays local and one router serves both paths. Never add a second `websecure` route for a public name: Traefik orders routers by rule length and breaks ties arbitrarily, so a copy is either shadowed or wins at random after a reload. The procedure, including the router side, is in the applications submodule's `CLAUDE.md`, "Public apps: split horizon". `demo` is the exception: its `.eu.org` name is not split, so its route lists only `tunnel`.
+- **`web` redirects every request to `websecure`** (permanent), standing in for Cloudflare's "Always Use HTTPS" on the home path. No route listens on `web`.
 - **Zone settings of `wieseclan.de`** (dashboard, not in git; read 2026-12-19): Bot Fight Mode **off**: on the Free plan it can't exempt a hostname, and it challenges clients that are no browsers, such as sync clients. JavaScript detections, Browser Integrity Check and Email Obfuscation are **on**; sync, WebDAV and CalDAV clients passed with them (2026-12-19). If a client ever gets a challenge page, turn these off first: JavaScript detections once broke an app's login. Always Use HTTPS is on, SSL mode `strict`, no Cache Rules, and a custom rule blocks verified bots.
 - external-dns reads only the `external-dns.kubernetes.io/` annotation prefix (default since v0.22). The old `external-dns.alpha.kubernetes.io/` prefix is silently ignored, and a Traefik IngressRoute without an explicit `target` annotation yields no DNS record. With `policy: sync`, external-dns then deletes the records it owns, so a dropped annotation takes the hostname offline without any error.
 - If the tunnel is ever recreated: update the tunnel token SopsSecret, the table above, and every `external-dns.kubernetes.io/target` annotation (grep for `cfargotunnel.com`). Leave the new tunnel's dashboard routes empty so the git-managed ConfigMap stays authoritative.
