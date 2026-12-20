@@ -654,6 +654,6 @@ Always use `--enable-helm`; without it, Helm-sourced resources are silently omit
 Before merging to `main`, update every `targetRevision` from the feature branch to `main`:
 
 - `application-apps-of-apps.yaml`
-- All child `application.yaml` files that reference this repo as source
+- All child `application.yaml` files that reference this repo as source, including each Helm Application's `ref: values` source (it is what makes ArgoCD read a branch's `files/values.yaml`)
 
 Run `grep -r "targetRevision" kubernetes/` to find all occurrences.
