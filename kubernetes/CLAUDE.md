@@ -612,11 +612,17 @@ docs (`CLAUDE.md`, `README.md`). Everything else goes into a subdirectory:
 - **Next to the `kustomization.yaml` or `application-*.yaml` that loads the file**, since kustomize
   refuses files outside its root. A file nothing loads sits next to the app's top-level
   `kustomization.yaml`. No subdirectories inside `files/` or `policies/`.
-- **Inline content over about 5 lines gets its own file:**
-  - ConfigMap data: a `configMapGenerator` entry. Keep the hash suffix, so kustomize rewrites the
-    references and a content change rolls the pods. Set `options.disableNameSuffixHash: true` only
-    when something kustomize cannot rewrite names the ConfigMap: a Reloader annotation, or
-    ArgoCD's `argocd-cm` (a generator with `behavior: merge`).
+- **A ConfigMap value that is a file goes into `files/`, whatever its length:** a script, a YAML,
+  TOML or `.conf` config, a CSV policy, `known_hosts`, a dotenv file. There it keeps its real name
+  and extension, so editors highlight its syntax and a search by extension finds it. A
+  `configMapGenerator` entry loads it. Keep the hash suffix, so kustomize rewrites the references
+  and a content change rolls the pods. Set `options.disableNameSuffixHash: true` only when
+  something kustomize cannot rewrite names the ConfigMap: a Reloader annotation, or a ConfigMap
+  ArgoCD owns by name (`argocd-cm`, `argocd-rbac-cm`, generated with `behavior: merge`).
+- **Plain configuration stays in the ConfigMap manifest**, even a value over several lines:
+  environment-style keys and flags (`LOG_LEVEL`, `server.insecure`) or a folded list. A value
+  written as a `|` block, ending in a newline, is usually a file in disguise.
+- **Other inline content over about 5 lines gets its own file:**
   - A container script: `files/<name>.sh` (or `.py`) in a generated ConfigMap, mounted read-only
     at `/scripts`, run as `[sh, /scripts/<name>.sh]`.
   - Helm values: `files/values.yaml` next to the `application-*.yaml`, read through a source with
