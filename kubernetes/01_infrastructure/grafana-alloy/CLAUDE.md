@@ -338,6 +338,34 @@ app, which is not used here. With them the cluster sent about 7,200 billed serie
 free tier's 10,000; with the keep-lists it sends about 2,000 (2026-11-23). `kubeletResource`
 and `selfReporting` are off for the same reason: no rule reads their series.
 
+**The one exception is right-sizing** (user, 2026-12-20): `container_cpu_usage_seconds_total` and
+`container_memory_working_set_bytes` (cadvisor) plus `kube_pod_container_resource_requests` and
+`kube_pod_container_resource_limits` (kube-state-metrics) are kept for dashboards, so usage can be
+compared with requests and limits per container over weeks. About 650 series. Every pod restart
+starts new series, so aggregate by namespace and container, not by pod. Both queries divide the
+week's usage by the current request (the VPA may have moved it meanwhile); swap in
+`kube_pod_container_resource_limits` to compare with limits.
+
+Memory, peak of 7 days per request (an OOM kill follows the peak):
+
+```promql
+max by (namespace, container) (max_over_time(container_memory_working_set_bytes{container!="", container!="POD"}[7d]))
+  / on (namespace, container)
+max by (namespace, container) (kube_pod_container_resource_requests{resource="memory"})
+```
+
+CPU, 95th percentile of the 5-minute rate over 7 days per request (requests are sized for normal
+load; use `max_over_time` for bursts):
+
+```promql
+max by (namespace, container) (quantile_over_time(0.95, rate(container_cpu_usage_seconds_total{container!="", container!="POD"}[5m])[7d:5m]))
+  / on (namespace, container)
+max by (namespace, container) (kube_pod_container_resource_requests{resource="cpu"})
+```
+
+The VPA's own view (target, upper bound) is not a metric: kube-state-metrics no longer exports VPA
+objects, so read it with `kubectl -n <ns> describe vpa`.
+
 **A rule that reads a metric from one of these sources adds it to that source's
 `includeMetrics` in the same change.** That holds for rules in `cluster-rules/` and for an
 application's `PrometheusRule` in the applications submodule alike. A rule on a metric that is
