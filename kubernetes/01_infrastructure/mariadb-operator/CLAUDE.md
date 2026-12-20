@@ -33,10 +33,21 @@ release without a PR. `updateStrategy.autoUpdateDataPlane: true` keeps the Galer
 steps that an unattended upgrade skips; read them first when the operator misbehaves after one.
 
 **Major server versions are manual.** Renovate opens them on `renovate/mariadb-cluster-*` branches,
-kept apart from the demo app's `mariadb` client image by a `packageRule`. It proposes the newest
-major, which may be a short-lived rolling release (13.0 was EOL after three months); stay on an LTS
-line. Set `updateStrategy.mariadbAutoUpgradeEnabled: true` before or together with the image bump,
-or the system schema is not migrated and queries on the migrated system tables fail, logical
+kept apart from the demo app's `mariadb` client image by a `packageRule`. Merge one after checking
+the last nightly backup: a migrated system schema does not go back, only a restore does.
+
+**Only LTS lines are proposed.** From 12.3 on, the `.3` release of each major is its LTS and its
+last release, supported for three years; x.0 to x.2 are rolling releases, supported only until the
+next one (13.0 was EOL after three months). A `packageRule` with `allowedVersions` therefore admits
+only `11.8` and `<major>.3` versions, for the server and the demo client alike, and Renovate
+autocloses an open PR for anything else. Never close a major PR by hand to skip a rolling release:
+Renovate then ignores every later version of that major, its LTS included. If MariaDB changes the
+numbering, the rule falls silent instead of proposing a wrong version, so check the release model
+when May passes without an LTS PR.
+
+**`updateStrategy.mariadbAutoUpgradeEnabled: true` stays set.** The image then runs
+`mariadb-upgrade` on every pod start, which migrates the system schema after a major bump and does
+nothing otherwise. Without it, queries on the migrated system tables fail after a major, logical
 backups included.
 
 ## Placement
