@@ -18,9 +18,12 @@ spec:
 
   replicas: 3
 
+  # Comments stay out here: any change inside myCnf rolls all three pods.
+  # Redo log 256M: the 96 MiB default is below the 128 MB a client's setup check expects.
   myCnf: |
     [mariadb]
     innodb_buffer_pool_size=1G
+    innodb_log_file_size=256M
 
   affinity:
     antiAffinityEnabled: true
