@@ -121,7 +121,7 @@ When adding a new exception, document the reason here and in the component's own
 
 ## Helm values
 
-Every Helm Application reads its values from `files/values.yaml` next to its `application-*.yaml`, through a second source with `ref: values` (see "Non-manifest files"), short values too. The file is plain text: a value that needs encryption does not belong there (SOPS only encrypts whole `values.yaml` files, see root CLAUDE.md).
+Every Helm Application reads its values from `files/values.yaml` next to its `application-*.yaml`, through a second source with `ref: values` (see "Non-manifest files"), short values too. The file is plain text and ArgoCD cannot decrypt it: a value that needs encryption goes into a SopsSecret, never into the values file.
 
 ## Namespace mapping
 
