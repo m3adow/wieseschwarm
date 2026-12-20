@@ -18,6 +18,7 @@ DENY mariadb-cluster-maxscale.mariadb.svc.cluster.local. 3307
 DENY mariadb-cluster-maxscale.mariadb.svc.cluster.local. 8989
 DENY mariadb-cluster-primary.mariadb.svc.cluster.local. 3306
 DENY mariadb-cluster-internal.mariadb.svc.cluster.local. 5555
+DENY mariadb-cluster-metrics.mariadb.svc.cluster.local. 9104
 DENY mariadb-operator-webhook.mariadb-operator.svc.cluster.local. 443
 DENY metallb-webhook-service.metallb-system.svc.cluster.local. 443
 DENY metrics-server.metrics-server.svc.cluster.local. 443

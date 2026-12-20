@@ -117,6 +117,54 @@ non-current version for good.
   implicitly and outside git; the explicit job is the choice (user, 2026-12-20). The namespace has no
   egress policies, so the job reaches B2 as it is.
 
+## Slow query log
+
+Since 2026-12-20 every member records statements that take more than 1 s (`long_query_time=1`)
+in the CSV table `mysql.slow_log` (`log_output=TABLE`), not in a file:
+
+- **Why not a file:** it would grow on the 20Gi data volume with nothing to rotate it.
+- **Why not stderr:** Loki would carry the query text, which can name files and people, to
+  Grafana Cloud. The table keeps it in the cluster.
+- **Per member:** Galera replicates InnoDB tables only, so each member holds its own slow log.
+  Clients on MaxScale port 3307 send everything to the primary, so look there first.
+
+```bash
+for p in 0 1 2; do kubectl -n mariadb exec mariadb-cluster-$p -c mariadb -- sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -t -e "SELECT start_time, query_time, rows_examined, db, LEFT(sql_text, 120) AS query FROM mysql.slow_log ORDER BY start_time DESC LIMIT 10"'; done
+```
+
+`TRUNCATE mysql.slow_log` empties it once a look is done.
+
+**Alerting.** The operator runs a mysqld-exporter (`metrics` in the MariaDB CR) that reads the
+`Slow_queries` counter of each member. Its own ServiceMonitor is off because it can't drop series
+(several hundred per member); `config/servicemonitor-mariadb-cluster.yaml` scrapes the three
+members instead and keeps only `mysql_up` and `mysql_global_status_slow_queries`. Two rules in
+`grafana-alloy/cluster-rules/prometheusrule-mariadb.yaml`:
+
+- `MariaDBSlowQueries`: a member counted slow queries in the last 30 minutes. It stays quiet
+  while any Job in `mariadb` ran in the last 35 minutes: the nightly dump's full-table `SELECT`s
+  take several seconds and land in the table every night. Read them with the rest; a dump shorter
+  than one scrape interval can still slip through and fire it.
+- `MariaDBMetricsAbsent`: no member reported for 15 minutes, so the first rule is blind.
+
+**Reminder to empty it.** The exporter can't count the table's rows: for a CSV table
+`information_schema` reports `TABLE_ROWS` 2 and `DATA_LENGTH` 0 whatever it holds (tested with
+11.8.10, empty, after 1 and 5 slow queries, after `TRUNCATE`). So the CronJob
+`mariadb-slow-log-count` runs `SELECT COUNT(*)` on each member hourly at :47 and logs one JSON line
+per member, counts only, as the exporter's user (`mariadb-cluster-metrics`, Secret
+`mariadb-cluster-metrics-password`, both named in the CR for it). Two LogQL rules in
+`grafana-alloy/cluster-rules/prometheusrule-mariadb-logs.yaml`:
+
+- `MariaDBSlowLogNotEmptied`: every count of the last 7 days found rows on a member. Emptying the
+  table clears it with the next count. The nightly dump's rows alone would trigger it a week after
+  the last `TRUNCATE`: that is the reminder working.
+- `MariaDBSlowLogCountMissing`: no count line for 3 hours (plus 1 h `for`), so the first is blind.
+
+`files/mariadb-slow-log-count.test.sh` tests the script against a stub client.
+
+The exporter logs in as `mariadb-cluster-metrics`, a `User` and `Grant` the operator creates with
+a generated password, and reaches the members through the baseline's same-namespace rule. Alloy
+reaches it through `network-policies/mariadb/networkpolicy-allow-alloy-metrics.yaml`.
+
 ## Volumes and the default StorageClass
 
 The data volumes (`storage-mariadb-cluster-*`) name `piraeus-replicated` in the MariaDB CR and

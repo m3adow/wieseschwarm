@@ -7,8 +7,10 @@ namespace: mariadb
 resources:
   - backup-mariadb-nightly.yaml
   - cronjob-mariadb-backup-cleanup.yaml
+  - cronjob-mariadb-slow-log-count.yaml
   - mariadb-mariadb-cluster.yaml
   - maxscale-mariadb-cluster-maxscale.yaml
+  - servicemonitor-mariadb-cluster.yaml
   - sopssecret-mariadb-backup-b2.yaml
   - sopssecret-mariadb-backup-cleanup.yaml
   - sopssecret-mariadb-credentials.yaml
@@ -18,3 +20,7 @@ configMapGenerator:
   - name: mariadb-backup-cleanup
     files:
       - files/mariadb-backup-cleanup.sh
+  # files/mariadb-slow-log-count.test.sh tests it against a stub client: sh files/mariadb-slow-log-count.test.sh
+  - name: mariadb-slow-log-count
+    files:
+      - files/mariadb-slow-log-count.sh
