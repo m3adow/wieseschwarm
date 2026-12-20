@@ -1,8 +1,5 @@
 ---
 creation_rules:
-  # Helm values files: fully encrypted (may contain arbitrary secret structures)
-  - path_regex: .*values.yaml$
-    age: age1mnmvtkxyzmcfs973tm0tzypq3rgyqelww3h2w92e4navh8zx3e5q60e8wy
   # SopsSecret CRDs: encrypt only the actual secret values (stringData/data).
   # Non-sensitive fields (secretTemplate names, labels) stay readable in git.
   - path_regex: sopssecret-.*\.yaml$

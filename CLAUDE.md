@@ -107,7 +107,7 @@ that migration, so the repo URL is pinned by hand; only the rev is tracked.
 
 ## SOPS encryption
 
-`.sops.yaml` controls what gets encrypted. Most manifests encrypt only `data`/`stringData` fields; `talos/secret/` files are fully encrypted. Helm values (`kubernetes/**/files/values.yaml`) are plain text and stay that way: ArgoCD cannot decrypt them, so a secret goes into a SopsSecret instead. `.sops.yaml` still holds a full-encryption rule for `values.yaml`, so never run `sops` on a values file. Never commit unencrypted secrets — the `forbid-secrets` hook catches most cases.
+`.sops.yaml` controls what gets encrypted. Most manifests encrypt only `data`/`stringData` fields; `talos/secret/` files are fully encrypted. Helm values (`kubernetes/**/files/values.yaml`) are plain text and stay that way: ArgoCD cannot decrypt them, so a secret goes into a SopsSecret instead. Never commit unencrypted secrets — the `forbid-secrets` hook catches most cases.
 
 Requires the Age key at `$SOPS_AGE_KEY_FILE` (default: `~/.config/sops/age/keys.txt`). To mount it in the cluster: `make sops-bootstrap`.
 
