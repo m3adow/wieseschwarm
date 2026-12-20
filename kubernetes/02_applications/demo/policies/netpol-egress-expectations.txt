@@ -1,4 +1,4 @@
-# EXPECT HOST PORT; run: scripts/netpol-egress-probe.sh demo app.kubernetes.io/name=demo kubernetes/02_applications/demo/netpol-egress-expectations.txt
+# EXPECT HOST PORT; run: scripts/netpol-egress-probe.sh demo app.kubernetes.io/name=demo kubernetes/02_applications/demo/policies/netpol-egress-expectations.txt
 ALLOW kube-dns.kube-system.svc.cluster.local. 53
 ALLOW demo.demo.svc.cluster.local. 80
 ALLOW mariadb-cluster-maxscale.mariadb.svc.cluster.local. 3306
