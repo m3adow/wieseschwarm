@@ -40,8 +40,12 @@ resources:
   - user-demo.yaml
   - verticalpodautoscaler-demo.yaml
 
-# Fixed name, so the Deployment's Reloader annotation can name it.
 configMapGenerator:
+  - name: demo-init
+    files:
+      - files/init-db.sh
+      - files/init-html.sh
+  # Fixed name, so the Deployment's Reloader annotation can name it.
   - name: demo-nginx
     files:
       - files/nginx.conf

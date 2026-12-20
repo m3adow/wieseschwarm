@@ -58,22 +58,13 @@ spec:
               memory: 32Mi
           command:
             - sh
-            - -c
-            - |
-              cat > /html/index.html <<'EOF'
-              <!DOCTYPE html>
-              <html>
-              <head><title>Demo App</title></head>
-              <body>
-              <h1>wieseschwarm demo</h1>
-              <p>PVC mount: /usr/share/nginx/html</p>
-              <p>DB host: mariadb-cluster-maxscale.mariadb.svc.cluster.local.</p>
-              </body>
-              </html>
-              EOF
+            - /scripts/init-html.sh
           volumeMounts:
             - name: html
               mountPath: /html
+            - name: init-scripts
+              mountPath: /scripts
+              readOnly: true
         - name: init-db
           image: mariadb:12.3.4
           securityContext:
@@ -87,20 +78,11 @@ spec:
               memory: 64Mi
           command:
             - sh
-            - -c
-            - |
-              mariadb -h mariadb-cluster-maxscale.mariadb.svc.cluster.local. \
-                    -u demo \
-                    -p"${DB_PASSWORD}" \
-                    --skip-ssl \
-                    demo <<'SQL'
-              CREATE TABLE IF NOT EXISTS visits (
-                id INT AUTO_INCREMENT PRIMARY KEY,
-                message VARCHAR(255),
-                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-              );
-              INSERT INTO visits (message) VALUES ('demo app initialized');
-              SQL
+            - /scripts/init-db.sh
+          volumeMounts:
+            - name: init-scripts
+              mountPath: /scripts
+              readOnly: true
           env:
             - name: DB_PASSWORD
               valueFrom:
@@ -156,6 +138,9 @@ spec:
         - name: html
           persistentVolumeClaim:
             claimName: demo-html
+        - name: init-scripts
+          configMap:
+            name: demo-init
         - name: nginx-config
           configMap:
             name: demo-nginx
