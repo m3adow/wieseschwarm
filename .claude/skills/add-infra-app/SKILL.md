@@ -125,7 +125,7 @@ spec:
       - CreateNamespace=true
 ```
 
-**Important:** when working on a feature branch, set `targetRevision` to that branch for testing and change it back to `main` before merging — see the pre-merge checklist in `kubernetes/CLAUDE.md`.
+**Important:** when working on a feature branch, set the git sources' `targetRevision` (the config Application's, and the Helm Application's `ref: values` source, or ArgoCD keeps reading `main`'s values) to that branch for testing and change it back to `main` before merging — see the pre-merge checklist in `kubernetes/CLAUDE.md`.
 
 **ServerSideApply:** do NOT add `- ServerSideApply=true` to `syncOptions` by default — see "ArgoCD syncOptions" in `kubernetes/CLAUDE.md`. Opt in only when the chart installs CRDs too large for client-side apply (annotation size limit), and pair it with the `argocd.argoproj.io/compare-options: ServerSideDiff=true` annotation (see `k8up/CLAUDE.md` for a documented example).
 

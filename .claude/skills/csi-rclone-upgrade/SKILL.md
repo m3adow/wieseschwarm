@@ -43,16 +43,16 @@ A release that touches any of these is a finding. Finish steps 3 and 4, then put
 step 5 summary together with the rule it affects; the upgrade goes no further until the user has
 decided on that finding explicitly. Each one carries a rule of the runbook:
 
-| Change in                                               | What depends on it here                            |
-| ------------------------------------------------------- | -------------------------------------------------- |
-| `DeleteVolume`, reclaim behaviour (upstream #64)        | `Retain` protects the data; say so anyway          |
-| Recovery or remount after a driver restart              | This whole sequence                                |
-| `fsGroup`, volume mount group                           | The `fsGroup` equals `runAsUser` rule              |
-| Cache directory handling                                | The `cache-dir` mount option                       |
-| `mount2`, `allow_idmap`, the bundled rclone version     | Consumers with `hostUsers: false`                  |
-| How remotes from `configData` are stored                | The remote naming rule                             |
-| Metric names                                            | The ServiceMonitor's keep-list and three alerts    |
-| Chart values the Application sets, CSIDriver spec, RBAC | The Application itself; the CSIDriver is immutable |
+| Change in                                           | What depends on it here                         |
+| --------------------------------------------------- | ----------------------------------------------- |
+| `DeleteVolume`, reclaim behaviour (upstream #64)    | `Retain` protects the data; say so anyway       |
+| Recovery or remount after a driver restart          | This whole sequence                             |
+| `fsGroup`, volume mount group                       | The `fsGroup` equals `runAsUser` rule           |
+| Cache directory handling                            | The `cache-dir` mount option                    |
+| `mount2`, `allow_idmap`, the bundled rclone version | Consumers with `hostUsers: false`               |
+| How remotes from `configData` are stored            | The remote naming rule                          |
+| Metric names                                        | The ServiceMonitor's keep-list and three alerts |
+| Chart values, CSIDriver spec, RBAC                  | `files/values.yaml`; the CSIDriver is immutable |
 
 Then compare with the runbook's "Upstream" list. If a release fixes one of those points, tell the
 user; removing the workaround is a separate change, not part of the upgrade.
@@ -62,7 +62,7 @@ user; removing the workaround is a separate change, not part of the upgrade.
 ```bash
 for v in <old> <new>; do
   helm template csi-rclone oci://ghcr.io/veloxpack/charts/csi-driver-rclone --version $v \
-    -n csi-rclone -f <(yq '.spec.sources[0].helm.values' $A) > <scratch>/$v.yaml
+    -n csi-rclone -f kubernetes/01_infrastructure/csi-rclone/files/values.yaml > <scratch>/$v.yaml
 done
 diff -u <scratch>/<old>.yaml <scratch>/<new>.yaml
 ```

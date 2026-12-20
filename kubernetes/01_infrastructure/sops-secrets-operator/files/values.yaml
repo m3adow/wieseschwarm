@@ -1,0 +1,8 @@
+---
+secretsAsFiles:
+  - name: sops-age-key
+    mountPath: /etc/sops/age
+    secretName: sops-age-key
+extraEnv:
+  - name: SOPS_AGE_KEY_FILE
+    value: /etc/sops/age/keys.txt

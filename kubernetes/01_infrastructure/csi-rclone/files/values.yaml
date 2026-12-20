@@ -1,0 +1,18 @@
+---
+# Chart default 5 logs every gRPC request.
+controller:
+  logLevel: 2
+node:
+  logLevel: 2
+  cache:
+    enabled: true
+    hostPath: /var/lib/rclone-cache
+  metrics:
+    enabled: true
+    service:
+      enabled: true
+  resources:
+    rclone:
+      limits:
+        # One process holds all mounts of a node.
+        memory: 512Mi

@@ -1,0 +1,6 @@
+---
+# Talos kubelets use self-signed certificates; metrics-server cannot verify them
+# without kubelet certificate rotation enabled. --kubelet-insecure-tls skips this
+# check. See: https://docs.siderolabs.com/kubernetes-guides/monitoring-and-observability/deploy-metrics-server
+args:
+  - --kubelet-insecure-tls

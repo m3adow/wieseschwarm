@@ -10,18 +10,17 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   project: default
-  source:
-    repoURL: https://kubernetes-sigs.github.io/metrics-server/
-    chart: metrics-server
-    targetRevision: "3.x"
-    helm:
-      releaseName: metrics-server
-      values: |
-        # Talos kubelets use self-signed certificates; metrics-server cannot verify them
-        # without kubelet certificate rotation enabled. --kubelet-insecure-tls skips this
-        # check. See: https://docs.siderolabs.com/kubernetes-guides/monitoring-and-observability/deploy-metrics-server
-        args:
-          - --kubelet-insecure-tls
+  sources:
+    - repoURL: https://kubernetes-sigs.github.io/metrics-server/
+      chart: metrics-server
+      targetRevision: "3.x"
+      helm:
+        releaseName: metrics-server
+        valueFiles:
+          - $values/kubernetes/01_infrastructure/metrics-server/files/values.yaml
+    - repoURL: git@github.com:m3adow/wieseschwarm.git
+      targetRevision: main
+      ref: values
   destination:
     server: https://kubernetes.default.svc
     namespace: metrics-server

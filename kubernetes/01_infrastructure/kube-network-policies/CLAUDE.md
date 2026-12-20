@@ -47,7 +47,7 @@ scripts/netpol-denials.sh [SINCE_TIME]   # denials per node, source and destinat
 Metric `kube_network_policies_packet_count{verdict}` counts verdicts per node.
 
 **Loki only has part of the log.** The `extraLogProcessingStages` filter in
-`grafana-alloy/application-grafana-alloy.yaml` keeps only lines matching `denied`, klog
+`grafana-alloy/files/values.yaml` keeps only lines matching `denied`, klog
 warnings/errors/fatals and the first line of a `panic`. Stack traces are filtered out; after a
 crash, read them with `kubectl logs --previous` before the container restarts again. A `"Packet denied by ingress policy" id=N` line in Loki shows
 _that_ a node drops traffic, not _which_ flow: source and destination are on the earlier

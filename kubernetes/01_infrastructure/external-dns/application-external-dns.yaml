@@ -10,39 +10,17 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   project: default
-  source:
-    repoURL: https://kubernetes-sigs.github.io/external-dns/
-    chart: external-dns
-    targetRevision: "1.x"
-    helm:
-      releaseName: external-dns
-      values: |
-        provider:
-          name: cloudflare
-        env:
-          - name: CF_API_TOKEN
-            valueFrom:
-              secretKeyRef:
-                name: cloudflare-api-token
-                key: api-token
-        sources:
-          - traefik-proxy
-        policy: sync
-        txtOwnerId: wieseschwarm
-        txtPrefix: _external-dns.
-        domainFilters:
-          - wieseclan.de
-          - wieseclan.eu.org
-        extraArgs:
-          - --cloudflare-proxied
-        serviceMonitor:
-          enabled: true
-          # Series budget: keep only what ExternalDNSNoEndpoints reads, the endpoint
-          # serves 82 series.
-          metricRelabelings:
-            - sourceLabels: [__name__]
-              regex: "external_dns_(source|registry)_endpoints_total"
-              action: keep
+  sources:
+    - repoURL: https://kubernetes-sigs.github.io/external-dns/
+      chart: external-dns
+      targetRevision: "1.x"
+      helm:
+        releaseName: external-dns
+        valueFiles:
+          - $values/kubernetes/01_infrastructure/external-dns/files/values.yaml
+    - repoURL: git@github.com:m3adow/wieseschwarm.git
+      targetRevision: main
+      ref: values
   destination:
     server: https://kubernetes.default.svc
     namespace: external-dns

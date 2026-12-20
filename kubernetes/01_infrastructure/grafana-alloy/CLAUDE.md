@@ -10,7 +10,7 @@ in-cluster — alerts keep firing/resolving correctly even during a full cluster
 
 | Layer                          | Where                                          | Managed         |
 | ------------------------------ | ---------------------------------------------- | --------------- |
-| Metrics/events/logs collection | `application-grafana-alloy.yaml` values        | git (this repo) |
+| Metrics/events/logs collection | `files/values.yaml`                            | git (this repo) |
 | Alert rule definitions         | `cluster-rules/*.yaml` (`PrometheusRule` CRDs) | git (this repo) |
 | Contact points + routing       | `config/files/`, pushed by a CronJob           | git (this repo) |
 
@@ -405,7 +405,7 @@ out of the Mimir ruler's reach. Adaptive Metrics rules live only in Grafana Clou
 
 etcd is a Talos host service, not a pod. Talos serves its metrics on port 2381 of every node (see
 "etcd metrics" in `talos/CLAUDE.md`). The `alloy-metrics` collector scrapes it from its own
-`extraConfig` in `application-grafana-alloy.yaml`:
+`extraConfig` in `files/values.yaml`:
 
 - **Targets:** `discovery.kubernetes` (role `node`) keeps nodes labelled
   `node-role.kubernetes.io/control-plane`, sets the address to `<InternalIP>:2381` and adds a

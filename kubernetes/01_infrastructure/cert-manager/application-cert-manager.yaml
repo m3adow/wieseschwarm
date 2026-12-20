@@ -10,21 +10,17 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   project: default
-  source:
-    repoURL: https://charts.jetstack.io
-    chart: cert-manager
-    targetRevision: "1.22.x"
-    helm:
-      releaseName: cert-manager
-      values: |
-        crds:
-          enabled: true
-        extraArgs:
-          # DNS-01 propagation checks must query a resolver that sees public
-          # DNS, not CoreDNS. As outgoing DNS queries are blocked, explicitly
-          # configure the router IP of the server VLAN
-          - --dns01-recursive-nameservers=192.168.10.1:53
-          - --dns01-recursive-nameservers-only
+  sources:
+    - repoURL: https://charts.jetstack.io
+      chart: cert-manager
+      targetRevision: "1.22.x"
+      helm:
+        releaseName: cert-manager
+        valueFiles:
+          - $values/kubernetes/01_infrastructure/cert-manager/files/values.yaml
+    - repoURL: git@github.com:m3adow/wieseschwarm.git
+      targetRevision: main
+      ref: values
   destination:
     server: https://kubernetes.default.svc
     namespace: cert-manager
