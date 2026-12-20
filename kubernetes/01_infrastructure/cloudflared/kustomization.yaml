@@ -16,6 +16,13 @@ labels:
     includeTemplates: true
 
 resources:
-  - configmap-cloudflared.yaml
   - deployment-cloudflared.yaml
   - sopssecret-cloudflared-token.yaml
+
+# Fixed name, so the Deployment's Reloader annotation can name it.
+configMapGenerator:
+  - name: cloudflared
+    files:
+      - files/config.yaml
+    options:
+      disableNameSuffixHash: true

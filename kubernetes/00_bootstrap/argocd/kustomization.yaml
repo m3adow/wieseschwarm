@@ -10,8 +10,20 @@ resources:
   - ingressroute-argocd.yaml
   - sopssecret-apps-repo.yaml
 
+configMapGenerator:
+  # Argo CD removed the built-in health check for Application resources in v1.8.
+  # Without it, child Applications in an app-of-apps have no health status, so
+  # sync waves between them do not wait for the previous wave's workloads to be
+  # ready. This restores the health check so waves gate as documented in
+  # kubernetes/CLAUDE.md.
+  - name: argocd-cm
+    behavior: merge
+    files:
+      - resource.customizations.health.argoproj.io_Application=files/application-health.lua
+    options:
+      disableNameSuffixHash: true
+
 patches:
   - path: configmap-patch-argocd-accounts.yaml
-  - path: configmap-patch-argocd-cm.yaml
   - path: configmap-patch-argocd-cmd-params-cm.yaml
   - path: configmap-patch-argocd-rbac.yaml

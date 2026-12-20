@@ -39,7 +39,7 @@ Alert rules themselves _are_ git-managed, in `kubernetes/01_infrastructure/grafa
 
 ### Wiring up notifications
 
-The ruler dispatches firing alerts to the **Cloud Alertmanager**. Its routing and Telegram template live in `kubernetes/01_infrastructure/grafana-alloy/config/alertmanager/`, with every secret as a `${VAR}` placeholder, and the `alertmanager-config-sync` CronJob pushes them to Grafana Cloud every 30 minutes:
+The ruler dispatches firing alerts to the **Cloud Alertmanager**. Its routing and Telegram template live in `kubernetes/01_infrastructure/grafana-alloy/config/files/`, with every secret as a `${VAR}` placeholder, and the `alertmanager-config-sync` CronJob pushes them to Grafana Cloud every 30 minutes:
 
 1. Create a Telegram bot with `@BotFather` and note the token. Send the bot a message, then read the numeric chat ID from `https://api.telegram.org/bot<TOKEN>/getUpdates` (only retains updates for 24h, so the message must be recent).
 2. In the Grafana Cloud portal, create the `alerts:read` + `alerts:write` access policy token.

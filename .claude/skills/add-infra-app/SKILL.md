@@ -12,7 +12,7 @@ Ask the user (if not already provided via $ARGUMENTS):
 1. **Component name** — e.g., `prometheus`, `external-dns`
 2. **Pattern** — which fits best?
    - **Helm + config** (most common): Helm chart installs the operator; separate `config/` Application manages CRs. Use when the chart installs CRDs or an operator that custom resources depend on.
-   - **Helm only**: Single Application with inline values. Use for simple components with no custom CRs.
+   - **Helm only**: Single Application, values in `files/values.yaml`. Use for simple components with no custom CRs.
    - **Config only**: Single Application pointing to a `kustomization.yaml` with plain manifests. Use when no Helm chart is involved.
 3. **Helm chart details** (if using Helm): repo URL, chart name, version constraint (e.g., `1.x`)
 4. **Namespace** — what namespace should the component live in?
@@ -28,18 +28,26 @@ Based on the chosen pattern:
 ```
 kubernetes/01_infrastructure/<name>/
   application.yaml          # Helm chart Application
+  files/
+    values.yaml             # Helm values, read through the $values source
   config/
     application.yaml        # Config Application
     kustomization.yaml      # References all config resources
     <resource>.yaml         # CRs, ConfigMaps, etc.
+    files/                  # Scripts and payloads a configMapGenerator loads
 ```
 
 ### Helm only
 
 ```
 kubernetes/01_infrastructure/<name>/
-  application.yaml          # Helm chart Application with inline values
+  application.yaml          # Helm chart Application
+  files/
+    values.yaml             # Helm values, read through the $values source
 ```
+
+Scripts, config payloads and Helm values never sit inline or loose next to manifests: see
+"Non-manifest files" in `kubernetes/CLAUDE.md` (inline content over about 5 lines gets its own file).
 
 ### Config only
 
@@ -67,14 +75,17 @@ metadata:
     argocd.argoproj.io/sync-wave: "<wave>"
 spec:
   project: default
-  source:
-    repoURL: <helm-repo-url>
-    chart: <chart-name>
-    targetRevision: <version-constraint>
-    helm:
-      releaseName: <name>
-      values: |
-        # inline values here
+  sources:
+    - repoURL: <helm-repo-url>
+      chart: <chart-name>
+      targetRevision: <version-constraint>
+      helm:
+        releaseName: <name>
+        valueFiles:
+          - $values/kubernetes/01_infrastructure/<name>/files/values.yaml
+    - repoURL: git@github.com:m3adow/wieseschwarm.git
+      targetRevision: main
+      ref: values
   destination:
     server: https://kubernetes.default.svc
     namespace: <namespace>

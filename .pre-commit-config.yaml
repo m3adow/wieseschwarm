@@ -42,8 +42,8 @@ repos:
       - id: k8svalidate
         args: [--exclude, "**/*-patch.yaml"]
         files: .yaml$
-        # Alertmanager config payloads, not Kubernetes manifests
-        exclude: ^kubernetes/01_infrastructure/grafana-alloy/config/alertmanager/
+        # files/ holds payloads, patch files are partial manifests
+        exclude: (/files/|-patch[-.])
         stages: ["pre-push"]
   # Local hook instead of the upstream kube-linter-docker hook: upstream
   # hardcodes a stale image tag in its entry (v0.6.4), independent of the
@@ -52,12 +52,18 @@ repos:
   # checks (e.g. dangling-service) see Services and Deployments together.
   - repo: local
     hooks:
+      - id: files-dir
+        name: non-manifest files belong in files/ or policies/
+        language: fail
+        entry: Move it into files/ next to the kustomization.yaml that uses it (netpol expectations into policies/), see "Non-manifest files" in kubernetes/CLAUDE.md
+        files: ^kubernetes/
+        exclude: (\.ya?ml$|/(files|policies)/|(^|/)(CLAUDE|README)\.md$)
       - id: kube-linter
         name: kube-linter
         language: docker_image
         entry: stackrox/kube-linter:v0.8.3 lint
         files: ^kubernetes/.*\.yaml$
-        exclude: (-patch[-.]|^kubernetes/01_infrastructure/grafana-alloy/config/alertmanager/)
+        exclude: (-patch[-.]|/files/)
         require_serial: true
         stages: ["pre-push"]
       # Runs the whole suite (~70 s) when the Alertmanager config, CronJob or harness changes

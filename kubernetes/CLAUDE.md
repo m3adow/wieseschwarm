@@ -243,7 +243,7 @@ An app's `PrometheusRule` can also read cluster-standard series from kube-state-
 
 ## Public exposure (Cloudflare Tunnel + external-dns)
 
-Public internet exposure runs through a Cloudflare Tunnel (`cloudflared`, 2 replicas) to Traefik. Tunnel routing is **git-managed** in the cloudflared ConfigMap: one wildcard ingress rule per public zone (`*.wieseclan.eu.org`, `*.wieseclan.de` → `https://traefik-internal.traefik.svc.cluster.local.:8444`, `noTLSVerify: true`) routes everything to Traefik's `tunnel` entrypoint, so per-app exposure never touches the tunnel config.
+Public internet exposure runs through a Cloudflare Tunnel (`cloudflared`, 2 replicas) to Traefik. Tunnel routing is **git-managed** in the cloudflared ConfigMap (`01_infrastructure/cloudflared/files/config.yaml`): one wildcard ingress rule per public zone (`*.wieseclan.eu.org`, `*.wieseclan.de` → `https://traefik-internal.traefik.svc.cluster.local.:8444`, `noTLSVerify: true`) routes everything to Traefik's `tunnel` entrypoint, so per-app exposure never touches the tunnel config.
 
 **Caution:** the tunnel runs with a token, but its remote configuration is empty ("Published application routes" in the Zero Trust dashboard shows none), which is why the local config file applies. Never add routes in the dashboard — a non-empty remote configuration takes precedence and the git-managed ConfigMap would be silently ignored (cloudflare/cloudflared#633).
 
@@ -322,7 +322,7 @@ Verify with `scripts/netpol-probe.sh scripts/netpol-expectations.txt` (expected 
 - **Every egress policy carries `netpol.wieseschwarm/direction: egress`.** Rollback for one namespace: `kubectl -n <ns> delete networkpolicy -l netpol.wieseschwarm/direction=egress`. ArgoCD re-creates them on its next sync. For a lasting rollback, first remove `spec.syncPolicy.automated` top-down, because each parent self-heals its children: `apps-of-apps`, then `applications` (submodule apps only), then the app's own Application. The emergency procedure in `01_infrastructure/kube-network-policies/CLAUDE.md` has the commands.
 - **Applying ahead of a merge:** apply only objects ArgoCD does not own yet. Re-applying one it owns strips its tracking annotation. For a namespace's first egress rollout that is every egress policy: `kubectl kustomize <dir> | yq 'select(.metadata.labels["netpol.wieseschwarm/direction"] == "egress")' | kubectl apply -f -`.
 
-**Tooling:** `scripts/netpol-egress-inventory.sh <ns-regex> <minutes> <outfile>` (needs `TALOSCONFIG`) samples conntrack on the nodes and lists what a namespace's pods dial. It reads conntrack because the engine only logs packets of pods some policy selects. Run it before the egress policies exist, while the app works normally, so every feature's connections show up. `scripts/netpol-egress-probe.sh <ns> <pod-selector> <file>` checks `ALLOW|DENY <host> <port>` lines from an ephemeral container inside the app's pod, so it tests that pod's own policies. Each app keeps its lines in `netpol-egress-expectations.txt`.
+**Tooling:** `scripts/netpol-egress-inventory.sh <ns-regex> <minutes> <outfile>` (needs `TALOSCONFIG`) samples conntrack on the nodes and lists what a namespace's pods dial. It reads conntrack because the engine only logs packets of pods some policy selects. Run it before the egress policies exist, while the app works normally, so every feature's connections show up. `scripts/netpol-egress-probe.sh <ns> <pod-selector> <file>` checks `ALLOW|DENY <host> <port>` lines from an ephemeral container inside the app's pod, so it tests that pod's own policies. Each app keeps its lines in `policies/netpol-egress-expectations.txt`.
 
 ### LAN-only routes
 
@@ -575,7 +575,7 @@ The app is unreachable from the merge until the new pods are ready: its Service 
 
 Adding a second workload to an already-deployed app is such a retrofit: the first workload's selector gains the component. Commands, scripts and probe files that selected its pods by name alone need the component from then on, or they pick either workload's pod.
 
-The monthly read-data check (see "Backups (k8up)") is such a second workload: its pod carries the app's `name` and the component `restic-read-data-check`. So every app with a k8up `Schedule` hand-writes a component on its main workload from the start, `server` unless the app has names of its own. In the applications submodule, `components/restic-read-data-check/check-selectors.sh <app>` lists every selector that would also select the check pod; it must print nothing. `demo` has an inert Schedule and no check, so it still shows the single-workload form.
+The monthly read-data check (see "Backups (k8up)") is such a second workload: its pod carries the app's `name` and the component `restic-read-data-check`. So every app with a k8up `Schedule` hand-writes a component on its main workload from the start, `server` unless the app has names of its own. In the applications submodule, `components/restic-read-data-check/files/check-selectors.sh <app>` lists every selector that would also select the check pod; it must print nothing. `demo` has an inert Schedule and no check, so it still shows the single-workload form.
 
 `Service.spec.selector` is mutable but must keep matching a label the pod template actually carries — update both in the same commit.
 
@@ -598,6 +598,41 @@ The `sopssecret-*` prefix satisfies both this convention and the `.sops.yaml` en
 **Kustomization lists:** `resources` and `patches` lists in `kustomization.yaml` files must be sorted alphabetically within their logical groups. Sort by the filename **without** the `.yaml` extension, so a name that is a prefix of another comes first: `certificate-wildcard.yaml` before `certificate-wildcard-lan.yaml` (plain byte-wise sort of the full filename would order them the other way around, since `-` < `.`). The wave sections in `kubernetes/kustomization.yaml` are logical groups — sort within each group, not across groups.
 
 **ConfigMap data:** Keys in `data:` blocks of `ConfigMap` files must be sorted alphabetically.
+
+### Non-manifest files: files/ and policies/
+
+A directory with a `kustomization.yaml` holds Kubernetes manifests, that `kustomization.yaml` and
+docs (`CLAUDE.md`, `README.md`). Everything else goes into a subdirectory:
+
+| Directory   | Holds                                                                                                                                                                     | Example                                                        |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `files/`    | Every file that is not a Kubernetes manifest: scripts and payloads a generator loads, Helm values, their tests, helpers you run by hand. YAML that is not a manifest too. | `mariadb-operator/config/files/mariadb-backup-cleanup.sh`      |
+| `policies/` | The NetworkPolicy probe lists `netpol-egress-expectations*.txt` and `netpol-expectations.txt`                                                                             | `02_applications/demo/policies/netpol-egress-expectations.txt` |
+
+- **Next to the `kustomization.yaml` or `application-*.yaml` that loads the file**, since kustomize
+  refuses files outside its root. A file nothing loads sits next to the app's top-level
+  `kustomization.yaml`. No subdirectories inside `files/` or `policies/`.
+- **Inline content over about 5 lines gets its own file:**
+  - ConfigMap data: a `configMapGenerator` entry. Keep the hash suffix, so kustomize rewrites the
+    references and a content change rolls the pods. Set `options.disableNameSuffixHash: true` only
+    when something kustomize cannot rewrite names the ConfigMap: a Reloader annotation, or
+    ArgoCD's `argocd-cm` (a generator with `behavior: merge`).
+  - A container script: `files/<name>.sh` (or `.py`) in a generated ConfigMap, mounted read-only
+    at `/scripts`, run as `[sh, /scripts/<name>.sh]`.
+  - Helm values: `files/values.yaml` next to the `application-*.yaml`, read through a source with
+    `ref: values` and `valueFiles: [$values/kubernetes/<path>/files/values.yaml]`. Every Helm
+    Application does this, short values too.
+  - A kustomize inline `patch:`: a `<kind>-patch-<name>.yaml` file, not in `files/`.
+  - Stays inline: PromQL `expr` and other fields nothing can load from a file, and SopsSecret data.
+- **Moving a file into `files/` changes no manifest:** a generator keys a file by its basename, so
+  `files: [files/healer.py]` still renders the key `healer.py`.
+- **k8svalidate and kube-linter skip `/files/` and patch files.**
+- **The `files-dir` pre-commit hook** fails on any non-YAML file under `kubernetes/` outside
+  `files/` and `policies/`, docs excepted. It goes by extension and line counts are up to you:
+  non-manifest YAML in the wrong place and long inline content pass it.
+- **Not covered:** repo tooling outside `kubernetes/` (`scripts/`, `talos/`, `.github/`, `.claude/`).
+  The applications submodule also exempts `images/` (Docker build contexts) and the repo tooling at
+  its root (`renovate.json`, `.gitignore`).
 
 ## Build commands
 

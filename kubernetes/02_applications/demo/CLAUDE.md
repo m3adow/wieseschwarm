@@ -49,7 +49,7 @@ add a namespace: `kubernetes/01_infrastructure/network-policies/CLAUDE.md`.
 
 Egress: demo also pulls in `components/egress-baseline` and adds
 `networkpolicy-allow-egress-mariadb.yaml` (MaxScale, TCP 3306). It has no internet access.
-`netpol-egress-expectations.txt` is the template for the apps' files: its `DENY` lines cover the
+`policies/netpol-egress-expectations.txt` is the template for the apps' files: its `DENY` lines cover the
 API server, other namespaces, the LAN and the internet. Its first line has the probe command.
 
 The pod sets `automountServiceAccountToken: false`, and the LAN route references the

@@ -172,7 +172,7 @@ the healer does that for pods that opted in and leaves pods that are merely slow
 ## Healer
 
 The Deployment `csi-rclone-healer` replaces consumer pods on dead mounts, but only pods that opted
-in ("Opt-in" below). It is a short Python script, `config/healer.py`, shipped as the ConfigMap
+in ("Opt-in" below). It is a short Python script, `config/files/healer.py`, shipped as the ConfigMap
 `csi-rclone-healer` and run in the stock Python image; Reloader restarts it when the script
 changes. Its objects, all in `config/`: the Deployment, its ServiceAccount and ConfigMap, the
 ClusterRoles `csi-rclone-healer` and `csi-rclone-healer-namespaces`, the Role
@@ -279,7 +279,7 @@ failed, it exits, so its restart count shows it. It has no probes (it serves no 
 After a change to the script, run its tests; CI does not:
 
 ```bash
-python3 -I kubernetes/01_infrastructure/csi-rclone/config/healer.py --self-test
+python3 -I kubernetes/01_infrastructure/csi-rclone/config/files/healer.py --self-test
 ```
 
 Expected: `self-test ok`.

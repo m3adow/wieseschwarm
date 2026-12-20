@@ -12,7 +12,7 @@ in-cluster — alerts keep firing/resolving correctly even during a full cluster
 | ------------------------------ | ---------------------------------------------- | --------------- |
 | Metrics/events/logs collection | `application-grafana-alloy.yaml` values        | git (this repo) |
 | Alert rule definitions         | `cluster-rules/*.yaml` (`PrometheusRule` CRDs) | git (this repo) |
-| Contact points + routing       | `config/alertmanager/`, pushed by a CronJob    | git (this repo) |
+| Contact points + routing       | `config/files/`, pushed by a CronJob           | git (this repo) |
 
 **How routing reaches Grafana Cloud:** the config lives in Grafana Cloud's Alertmanager,
 not in a Kubernetes object ArgoCD could apply. So ArgoCD deploys the config files as a
@@ -128,7 +128,7 @@ a genuinely stuck pod on another node is muted too. Accepted for a 3-node homela
 
 | Item       | Value                                                                              |
 | ---------- | ---------------------------------------------------------------------------------- |
-| Source     | `config/alertmanager/alertmanager-config.yaml`, `telegram.tmpl`                    |
+| Source     | `config/files/alertmanager-config.yaml`, `telegram.tmpl`                           |
 | ConfigMap  | `alertmanager-config-<hash>` (`configMapGenerator`)                                |
 | Secrets    | SopsSecret `alertmanager-credentials` (`sopssecret-alertmanager-credentials.yaml`) |
 | Pusher     | CronJob `alertmanager-config-sync`, `*/30 * * * *`                                 |
@@ -233,7 +233,7 @@ so they appear neither in shell history nor in the process list:
 
 ```bash
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-d=kubernetes/01_infrastructure/grafana-alloy/config/alertmanager
+d=kubernetes/01_infrastructure/grafana-alloy/config/files
 for v in TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID SMTP_TO SMTP_FROM SMTP_USERNAME SMTP_PASSWORD SMTP_SMARTHOST \
   MIMIR_API_KEY; do
   read -rsp "$v: " "${v?}" && export "${v?}"; echo

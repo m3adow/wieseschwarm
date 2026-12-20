@@ -21,7 +21,6 @@ components:
 
 resources:
   - certificate-demo-public.yaml
-  - configmap-demo-nginx.yaml
   - database-demo.yaml
   - deployment-demo.yaml
   - grant-demo.yaml
@@ -40,3 +39,15 @@ resources:
   - sopssecret-demo-mariadb-user.yaml
   - user-demo.yaml
   - verticalpodautoscaler-demo.yaml
+
+configMapGenerator:
+  - name: demo-init
+    files:
+      - files/init-db.sh
+      - files/init-html.sh
+  # Fixed name, so the Deployment's Reloader annotation can name it.
+  - name: demo-nginx
+    files:
+      - files/nginx.conf
+    options:
+      disableNameSuffixHash: true
