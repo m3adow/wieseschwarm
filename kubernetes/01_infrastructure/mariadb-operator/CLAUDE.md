@@ -62,11 +62,26 @@ With three nodes for three members, a Galera member evicted by a drain has nowhe
 (`minAvailable: 50%`) then blocks the next eviction, so a second drain waits. Drain one node at a
 time and let the member rejoin (`Synced`, cluster size 3) before the next.
 
+## Server settings (`myCnf`)
+
+Any change inside `myCnf` rolls all three Galera pods, one at a time. YAML comments above the
+field do not, so explanations go there or here.
+
+- **`innodb_buffer_pool_size=1G`** (default 128 MiB). The Galera pods have no requests or limits,
+  so the pool comes out of node memory.
+- **`innodb_log_file_size=256M`** (default 96 MiB): a client's setup check warns below 128 MB.
+  On 2026-12-20 each node wrote about 7.5 MB of redo an hour on a quiet afternoon, so the
+  default was far from full; the raise is headroom for write bursts and costs about 1 GiB of disk
+  in total (three nodes, two Piraeus copies each). MariaDB can resize it live (`SET GLOBAL`), but
+  the line in git rolls the pods anyway.
+
 ## Backup retention
 
 `mariadb-nightly` (a mariadb-operator `Backup`) dumps every database at 02:00 UTC into a B2
-bucket, one uncompressed `backup.<time>.sql` per night, about 550 MiB each since December 2026.
-`maxRetention: 720h` makes the operator delete dumps older than 30 days after each run, **but
+bucket, one gzip-compressed `backup.<time>.sql.gz` per night (`compression: gzip`, since late
+December 2026). Before that the dumps were uncompressed `backup.<time>.sql`, about 550 MiB each;
+they age out within 30 days. Restores read the algorithm from the file name, so both kinds
+restore. `maxRetention: 720h` makes the operator delete dumps older than 30 days after each run, **but
 through B2's S3 API, which only hides a file**: the old version stays in the bucket and stays
 billed. On 2026-12-20 the bucket held 30 current dumps (1.69 GiB) and 156 hidden ones back to June
 (2.53 GiB).
