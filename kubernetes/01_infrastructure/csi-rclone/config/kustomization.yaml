@@ -22,6 +22,6 @@ configMapGenerator:
   - name: csi-rclone-healer
     namespace: csi-rclone
     files:
-      - healer.py
+      - files/healer.py
     options:
       disableNameSuffixHash: true

@@ -11,5 +11,5 @@ configMapGenerator:
   - name: alertmanager-config
     namespace: monitoring
     files:
-      - alertmanager/alertmanager-config.yaml
-      - alertmanager/telegram.tmpl
+      - files/alertmanager-config.yaml
+      - files/telegram.tmpl

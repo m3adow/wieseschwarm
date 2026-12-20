@@ -25,7 +25,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-AM_DIR = REPO / "kubernetes/01_infrastructure/grafana-alloy/config/alertmanager"
+AM_DIR = REPO / "kubernetes/01_infrastructure/grafana-alloy/config/files"
 CONFIG = AM_DIR / "alertmanager-config.yaml"
 TEMPLATE = AM_DIR / "telegram.tmpl"
 RULES_DIR = REPO / "kubernetes/01_infrastructure/grafana-alloy/cluster-rules"

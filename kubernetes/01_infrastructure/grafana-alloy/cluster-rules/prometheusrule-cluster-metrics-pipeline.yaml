@@ -47,5 +47,5 @@ spec:
             description: >-
               The alertmanager-config-sync CronJob has not succeeded for over 2h,
               or it does not exist. Grafana Cloud keeps its last config, so changes
-              to config/alertmanager/ in git are not applied. Check
+              to config/files/ in git are not applied. Check
               `kubectl -n monitoring get cronjob,jobs` and the last Job's logs.
