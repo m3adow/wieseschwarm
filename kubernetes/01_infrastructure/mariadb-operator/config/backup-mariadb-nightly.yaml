@@ -11,6 +11,8 @@ spec:
     cron: "0 2 * * *"
     suspend: false
   maxRetention: 720h
+  # Restores read the algorithm from the file name, so older uncompressed dumps still restore.
+  compression: gzip
   storage:
     s3:
       bucket: wieseschwarm-mariadb
