@@ -1,0 +1,54 @@
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: mariadb-cluster
+  namespace: mariadb
+spec:
+  # The exporter Service the operator creates for metrics.enabled in the MariaDB CR.
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: exporter
+      app.kubernetes.io/instance: mariadb-cluster-metrics
+  # The exporter is multi-target: one endpoint per member, named by the instance label.
+  # Each keeps only what prometheusrule-mariadb.yaml reads.
+  endpoints:
+    - port: metrics
+      path: /probe
+      interval: 60s
+      params:
+        target:
+          - mariadb-cluster-0.mariadb-cluster-internal.mariadb.svc.cluster.local:3306
+      relabelings:
+        - targetLabel: instance
+          replacement: mariadb-cluster-0
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: "mysql_up|mysql_global_status_slow_queries"
+          action: keep
+    - port: metrics
+      path: /probe
+      interval: 60s
+      params:
+        target:
+          - mariadb-cluster-1.mariadb-cluster-internal.mariadb.svc.cluster.local:3306
+      relabelings:
+        - targetLabel: instance
+          replacement: mariadb-cluster-1
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: "mysql_up|mysql_global_status_slow_queries"
+          action: keep
+    - port: metrics
+      path: /probe
+      interval: 60s
+      params:
+        target:
+          - mariadb-cluster-2.mariadb-cluster-internal.mariadb.svc.cluster.local:3306
+      relabelings:
+        - targetLabel: instance
+          replacement: mariadb-cluster-2
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: "mysql_up|mysql_global_status_slow_queries"
+          action: keep

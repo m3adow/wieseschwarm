@@ -9,6 +9,7 @@ resources:
   - cronjob-mariadb-backup-cleanup.yaml
   - mariadb-mariadb-cluster.yaml
   - maxscale-mariadb-cluster-maxscale.yaml
+  - servicemonitor-mariadb-cluster.yaml
   - sopssecret-mariadb-backup-b2.yaml
   - sopssecret-mariadb-backup-cleanup.yaml
   - sopssecret-mariadb-credentials.yaml

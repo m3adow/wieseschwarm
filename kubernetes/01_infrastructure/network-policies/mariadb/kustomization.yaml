@@ -8,5 +8,6 @@ components:
   - ../components/baseline
 
 resources:
+  - networkpolicy-allow-alloy-metrics.yaml
   - networkpolicy-allow-clients-to-maxscale.yaml
   - networkpolicy-allow-operator.yaml

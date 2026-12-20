@@ -30,6 +30,22 @@ spec:
     long_query_time=1
     log_output=TABLE
 
+  # Exporter for the slow-query alert. The operator's own ServiceMonitor can't drop series
+  # (several hundred per member): servicemonitor-mariadb-cluster.yaml scrapes it instead.
+  metrics:
+    enabled: true
+    exporter:
+      # Pinned so Renovate tracks it; the operator's default is v0.15.1.
+      image: quay.io/prometheus/mysqld-exporter:v0.21.0
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          memory: 128Mi
+    serviceMonitor:
+      enabled: false
+
   affinity:
     antiAffinityEnabled: true
 

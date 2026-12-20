@@ -1,0 +1,39 @@
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: mariadb
+  namespace: monitoring
+  labels:
+    app.kubernetes.io/part-of: grafana-alloy
+spec:
+  groups:
+    - name: mariadb
+      rules:
+        # Clears 30 minutes after the last slow query; the rows stay in the table until someone
+        # empties it. Quiet while a Job in mariadb ran: a dump's full-table SELECTs take seconds.
+        - alert: MariaDBSlowQueries
+          expr: |
+            increase(mysql_global_status_slow_queries[30m]) > 0
+              unless on () max_over_time(kube_job_status_active{namespace="mariadb"}[35m]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "MariaDB {{ $labels.instance }} recorded queries slower than 1 s."
+            description: >-
+              About {{ $value | humanize }} statements took more than 1 s on
+              {{ $labels.instance }} in the last 30 minutes. They are in mysql.slow_log on that
+              member: read and empty it as kubernetes/01_infrastructure/mariadb-operator/CLAUDE.md
+              ("Slow query log") shows.
+        - alert: MariaDBMetricsAbsent
+          expr: |
+            absent(mysql_up{namespace="mariadb"}) or mysql_up{namespace="mariadb"} == 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "The MariaDB exporter has not reported every member for 15 minutes."
+            description: >-
+              Either the exporter in namespace mariadb is down, its ServiceMonitor is no longer
+              scraped, or {{ $labels.instance }} refuses the exporter's login. MariaDBSlowQueries
+              is blind while this fires.

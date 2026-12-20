@@ -134,6 +134,22 @@ for p in 0 1 2; do kubectl -n mariadb exec mariadb-cluster-$p -c mariadb -- sh -
 
 `TRUNCATE mysql.slow_log` empties it once a look is done.
 
+**Alerting.** The operator runs a mysqld-exporter (`metrics` in the MariaDB CR) that reads the
+`Slow_queries` counter of each member. Its own ServiceMonitor is off because it can't drop series
+(several hundred per member); `config/servicemonitor-mariadb-cluster.yaml` scrapes the three
+members instead and keeps only `mysql_up` and `mysql_global_status_slow_queries`. Two rules in
+`grafana-alloy/cluster-rules/prometheusrule-mariadb.yaml`:
+
+- `MariaDBSlowQueries`: a member counted slow queries in the last 30 minutes. It stays quiet
+  while any Job in `mariadb` ran in the last 35 minutes: the nightly dump's full-table `SELECT`s
+  take several seconds and land in the table every night. Read them with the rest; a dump shorter
+  than one scrape interval can still slip through and fire it.
+- `MariaDBMetricsAbsent`: no member reported for 15 minutes, so the first rule is blind.
+
+The exporter logs in as `mariadb-cluster-metrics`, a `User` and `Grant` the operator creates with
+a generated password, and reaches the members through the baseline's same-namespace rule. Alloy
+reaches it through `network-policies/mariadb/networkpolicy-allow-alloy-metrics.yaml`.
+
 ## Volumes and the default StorageClass
 
 The data volumes (`storage-mariadb-cluster-*`) name `piraeus-replicated` in the MariaDB CR and
