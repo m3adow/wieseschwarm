@@ -22,8 +22,13 @@ configMapGenerator:
       - resource.customizations.health.argoproj.io_Application=files/application-health.lua
     options:
       disableNameSuffixHash: true
+  - name: argocd-rbac-cm
+    behavior: merge
+    files:
+      - files/policy.csv
+    options:
+      disableNameSuffixHash: true
 
 patches:
   - path: configmap-patch-argocd-accounts.yaml
   - path: configmap-patch-argocd-cmd-params-cm.yaml
-  - path: configmap-patch-argocd-rbac.yaml
