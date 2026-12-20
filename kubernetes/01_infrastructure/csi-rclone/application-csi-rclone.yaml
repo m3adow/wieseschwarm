@@ -16,27 +16,12 @@ spec:
       targetRevision: "0.5.1"
       helm:
         releaseName: csi-rclone
-        values: |
-          # Chart default 5 logs every gRPC request.
-          controller:
-            logLevel: 2
-          node:
-            logLevel: 2
-            cache:
-              enabled: true
-              hostPath: /var/lib/rclone-cache
-            metrics:
-              enabled: true
-              service:
-                enabled: true
-            resources:
-              rclone:
-                limits:
-                  # One process holds all mounts of a node.
-                  memory: 512Mi
+        valueFiles:
+          - $values/kubernetes/01_infrastructure/csi-rclone/files/values.yaml
     - repoURL: git@github.com:m3adow/wieseschwarm.git
       targetRevision: main
       path: kubernetes/01_infrastructure/csi-rclone/config
+      ref: values
   destination:
     server: https://kubernetes.default.svc
     namespace: csi-rclone

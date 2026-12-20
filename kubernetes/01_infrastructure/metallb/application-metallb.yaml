@@ -10,18 +10,17 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   project: default
-  source:
-    repoURL: https://metallb.github.io/metallb
-    chart: metallb
-    targetRevision: "0.16.x"
-    helm:
-      releaseName: metallb
-      values: |
-        speaker:
-          # All nodes are control-plane; Kubernetes auto-labels them with
-          # node.kubernetes.io/exclude-from-external-load-balancers, which
-          # MetalLB respects by default. Override so L2 announcement works.
-          ignoreExcludeLB: true
+  sources:
+    - repoURL: https://metallb.github.io/metallb
+      chart: metallb
+      targetRevision: "0.16.x"
+      helm:
+        releaseName: metallb
+        valueFiles:
+          - $values/kubernetes/01_infrastructure/metallb/files/values.yaml
+    - repoURL: git@github.com:m3adow/wieseschwarm.git
+      targetRevision: main
+      ref: values
   destination:
     server: https://kubernetes.default.svc
     namespace: metallb-system

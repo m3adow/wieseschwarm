@@ -12,23 +12,17 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   project: default
-  source:
-    repoURL: https://kubernetes.github.io/autoscaler
-    chart: vertical-pod-autoscaler
-    targetRevision: "0.x"
-    helm:
-      releaseName: vpa
-      values: |
-        # Pin to 1 replica per component; chart default is 1 but explicit to prevent
-        # a future chart default change from scaling up in a homelab environment.
-        recommender:
-          replicaCount: 1
-        updater:
-          replicaCount: 1
-        admissionController:
-          replicaCount: 1
-          extraArgs:
-            - --feature-gates=InPlace=true
+  sources:
+    - repoURL: https://kubernetes.github.io/autoscaler
+      chart: vertical-pod-autoscaler
+      targetRevision: "0.x"
+      helm:
+        releaseName: vpa
+        valueFiles:
+          - $values/kubernetes/01_infrastructure/vpa/files/values.yaml
+    - repoURL: git@github.com:m3adow/wieseschwarm.git
+      targetRevision: main
+      ref: values
   destination:
     server: https://kubernetes.default.svc
     namespace: vpa

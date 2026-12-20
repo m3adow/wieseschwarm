@@ -1,0 +1,6 @@
+---
+speaker:
+  # All nodes are control-plane; Kubernetes auto-labels them with
+  # node.kubernetes.io/exclude-from-external-load-balancers, which
+  # MetalLB respects by default. Override so L2 announcement works.
+  ignoreExcludeLB: true

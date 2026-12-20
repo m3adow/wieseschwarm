@@ -100,7 +100,7 @@ There is no single mandatory pattern — use what fits:
 
 - **Helm operator + config app (most common):** Two Applications, separate waves. Use when the component installs CRDs or operators that config resources depend on.
 - **Config-only (no Helm):** A single Application pointing to a `kustomization.yaml`. Use for plain manifests with no chart.
-- **Single Helm app:** A single Application with inline values. Use for simple components with no custom CRs.
+- **Single Helm app:** A single Application, values in `files/values.yaml`. Use for simple components with no custom CRs.
 - **Multi-source Helm app:** A single Application whose `spec.sources` lists the chart plus a git path of hand-written manifests. Use when a Helm component needs an extra manifest that does _not_ depend on that chart's own CRDs, so a separate config app at a later wave would buy nothing. `01_infrastructure/k8up` does this for its `ServiceMonitor`.
 
 Run `/add-infra-app` for a guided walkthrough.
@@ -121,7 +121,7 @@ When adding a new exception, document the reason here and in the component's own
 
 ## Helm values
 
-All Helm values are currently inlined in Application specs (`spec.sources[].helm.values`), not in separate `values.yaml` files. Keep this pattern unless values are large or need SOPS encryption (SOPS only encrypts `values.yaml` files fully — see root CLAUDE.md).
+Every Helm Application reads its values from `files/values.yaml` next to its `application-*.yaml`, through a second source with `ref: values` (see "Non-manifest files"), short values too. The file is plain text: a value that needs encryption does not belong there (SOPS only encrypts whole `values.yaml` files, see root CLAUDE.md).
 
 ## Namespace mapping
 
@@ -227,7 +227,7 @@ A common use: annotate the wildcard TLS Secret produced by cert-manager so appli
 
 ### Application metrics scraping
 
-Grafana Alloy's `prometheusOperatorObjects` feature (`kubernetes/01_infrastructure/grafana-alloy/application-grafana-alloy.yaml`) discovers `ServiceMonitor`/`PodMonitor` CRDs cluster-wide — no namespace or label filter, every app in this homelab is trusted to declare its own monitor.
+Grafana Alloy's `prometheusOperatorObjects` feature (`kubernetes/01_infrastructure/grafana-alloy/files/values.yaml`) discovers `ServiceMonitor`/`PodMonitor` CRDs cluster-wide — no namespace or label filter, every app in this homelab is trusted to declare its own monitor.
 
 To onboard an app that exposes a Prometheus-format `/metrics` endpoint, add a `ServiceMonitor` (preferred, when the app has a stable Service) or `PodMonitor` (when scraping pods directly) next to the app's other manifests — `servicemonitor-<app>.yaml` / `podmonitor-<app>.yaml` per the file naming convention below — and wire it into that app's `kustomization.yaml` in alphabetical order.
 
@@ -239,7 +239,7 @@ Also note `endpoints[].port` refers to the Service's/Pod's **named port** (e.g. 
 
 **A target that no pod backs cannot go through a ServiceMonitor here.** A selector-less Service needs hand-written `Endpoints` or `EndpointSlice` objects, and Argo CD skips both kinds cluster-wide (`resource.exclusions` in `argocd-cm`). The app still shows Synced and Healthy while the object never reaches the cluster, so the scrape silently has no targets. Scrape such targets from Alloy's own config instead, as "etcd scrape" in `01_infrastructure/grafana-alloy/CLAUDE.md` does.
 
-An app's `PrometheusRule` can also read cluster-standard series from kube-state-metrics, kubelet, cadvisor or node-exporter, but Alloy ships only the metrics on its keep-lists. A rule that reads one not yet listed adds it to that source's `includeMetrics` in `01_infrastructure/grafana-alloy/application-grafana-alloy.yaml`, or the rule never fires. See "Keep-lists" in `01_infrastructure/grafana-alloy/CLAUDE.md`.
+An app's `PrometheusRule` can also read cluster-standard series from kube-state-metrics, kubelet, cadvisor or node-exporter, but Alloy ships only the metrics on its keep-lists. A rule that reads one not yet listed adds it to that source's `includeMetrics` in `01_infrastructure/grafana-alloy/files/values.yaml`, or the rule never fires. See "Keep-lists" in `01_infrastructure/grafana-alloy/CLAUDE.md`.
 
 ## Public exposure (Cloudflare Tunnel + external-dns)
 

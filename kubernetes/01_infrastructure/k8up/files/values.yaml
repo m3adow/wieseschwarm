@@ -1,0 +1,7 @@
+---
+k8up:
+  timezone: "Europe/Berlin"
+  envVars:
+    # No Pushgateway; the default 127.0.0.1 logs an error after every backup.
+    - name: BACKUP_PROMURL
+      value: ""
