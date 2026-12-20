@@ -51,6 +51,45 @@ With three nodes for three members, a Galera member evicted by a drain has nowhe
 (`minAvailable: 50%`) then blocks the next eviction, so a second drain waits. Drain one node at a
 time and let the member rejoin (`Synced`, cluster size 3) before the next.
 
+## Backup retention
+
+`mariadb-nightly` (a mariadb-operator `Backup`) dumps every database at 02:00 UTC into a B2
+bucket, one uncompressed `backup.<time>.sql` per night, about 550 MiB each since December 2026.
+`maxRetention: 720h` makes the operator delete dumps older than 30 days after each run, **but
+through B2's S3 API, which only hides a file**: the old version stays in the bucket and stays
+billed. On 2026-12-20 the bucket held 30 current dumps (1.69 GiB) and 156 hidden ones back to June
+(2.53 GiB).
+
+**The CronJob `mariadb-backup-cleanup`** (Sundays 05:00 Berlin time) deletes them explicitly:
+`files/mariadb-backup-cleanup.sh` runs `rclone cleanup` over B2's native API, which removes every
+non-current version for good.
+
+- **It checks its own result:** it logs counts and bytes before and after, and fails if a current
+  dump disappeared, if any non-current version is left, or if it finds no current dump at all.
+  A failing rclone call is logged with its command line and exit code. A failure raises `KubeJobFailed`.
+- **Logs are JSON, one object per line** (`time`, `level`, `msg`, numbers as fields), rclone's
+  own lines too (`--use-json-log`). The bucket name shows as `<bucket>` everywhere. In Loki, the
+  freed space per run: `{namespace="mariadb", container="cleanup"} | json | msg="after" | unwrap freed_bytes`.
+- **It never touches a current file:** every dump has a unique name, so a current file has no older
+  version.
+- **Inputs:** the bucket and prefix come from the Secret `mariadb-backup-cleanup` (key `B2_PATH`,
+  `bucket/prefix`); bucket names are treated as secret (user, 2026-12-20). The B2 key is
+  `mariadb-backup-b2`'s; a B2 key works for both APIs. The `Backup` CR's `bucket` field takes no
+  Secret reference, so that file still names the bucket.
+- **Image:** the script is POSIX `sh` and runs in the rclone image's busybox shell; the tests
+  run there as well, and where `jq` exists they also check that every output line is JSON.
+- **Test it** with `sh files/mariadb-backup-cleanup.test.sh` (a stub rclone, no network). Against
+  the real bucket, counting only (`DRY_RUN=1`), then delete the Job:
+
+  ```bash
+  kubectl -n mariadb create job cleanup-dry --from=cronjob/mariadb-backup-cleanup --dry-run=client -o json \
+    | jq '.spec.template.spec.containers[0].env += [{"name":"DRY_RUN","value":"1"}]' | kubectl apply -f -
+  ```
+
+- **Why not a bucket lifecycle rule** ("Keep only the last version"): it would do the same
+  implicitly and outside git; the explicit job is the choice (user, 2026-12-20). The namespace has no
+  egress policies, so the job reaches B2 as it is.
+
 ## Volumes and the default StorageClass
 
 The data volumes (`storage-mariadb-cluster-*`) name `piraeus-replicated` in the MariaDB CR and

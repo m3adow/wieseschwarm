@@ -6,7 +6,15 @@ namespace: mariadb
 
 resources:
   - backup-mariadb-nightly.yaml
+  - cronjob-mariadb-backup-cleanup.yaml
   - mariadb-mariadb-cluster.yaml
   - maxscale-mariadb-cluster-maxscale.yaml
   - sopssecret-mariadb-backup-b2.yaml
+  - sopssecret-mariadb-backup-cleanup.yaml
   - sopssecret-mariadb-credentials.yaml
+
+configMapGenerator:
+  # files/mariadb-backup-cleanup.test.sh tests it against a stub rclone: sh files/mariadb-backup-cleanup.test.sh
+  - name: mariadb-backup-cleanup
+    files:
+      - files/mariadb-backup-cleanup.sh
