@@ -597,6 +597,41 @@ The `sopssecret-*` prefix satisfies both this convention and the `.sops.yaml` en
 
 **ConfigMap data:** Keys in `data:` blocks of `ConfigMap` files must be sorted alphabetically.
 
+### Non-manifest files: files/ and policies/
+
+A directory with a `kustomization.yaml` holds Kubernetes manifests, that `kustomization.yaml` and
+docs (`CLAUDE.md`, `README.md`). Everything else goes into a subdirectory:
+
+| Directory   | Holds                                                                                                                                                                     | Example                                                        |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `files/`    | Every file that is not a Kubernetes manifest: scripts and payloads a generator loads, Helm values, their tests, helpers you run by hand. YAML that is not a manifest too. | `mariadb-operator/config/files/mariadb-backup-cleanup.sh`      |
+| `policies/` | The NetworkPolicy probe lists `netpol-egress-expectations*.txt` and `netpol-expectations.txt`                                                                             | `02_applications/demo/policies/netpol-egress-expectations.txt` |
+
+- **Next to the `kustomization.yaml` or `application-*.yaml` that loads the file**, since kustomize
+  refuses files outside its root. A file nothing loads sits next to the app's top-level
+  `kustomization.yaml`. No subdirectories inside `files/` or `policies/`.
+- **Inline content over about 5 lines gets its own file:**
+  - ConfigMap data: a `configMapGenerator` entry. Keep the hash suffix, so kustomize rewrites the
+    references and a content change rolls the pods. Set `options.disableNameSuffixHash: true` only
+    when something kustomize cannot rewrite names the ConfigMap: a Reloader annotation, or
+    ArgoCD's `argocd-cm` (a generator with `behavior: merge`).
+  - A container script: `files/<name>.sh` (or `.py`) in a generated ConfigMap, mounted read-only
+    at `/scripts`, run as `[sh, /scripts/<name>.sh]`.
+  - Helm values: `files/values.yaml` next to the `application-*.yaml`, read through a source with
+    `ref: values` and `valueFiles: [$values/kubernetes/<path>/files/values.yaml]`. Every Helm
+    Application does this, short values too.
+  - A kustomize inline `patch:`: a `<kind>-patch-<name>.yaml` file, not in `files/`.
+  - Stays inline: PromQL `expr` and other fields nothing can load from a file, and SopsSecret data.
+- **Moving a file into `files/` changes no manifest:** a generator keys a file by its basename, so
+  `files: [files/healer.py]` still renders the key `healer.py`.
+- **k8svalidate and kube-linter skip `/files/` and patch files.**
+- **The `files-dir` pre-commit hook** fails on any non-YAML file under `kubernetes/` outside
+  `files/` and `policies/`, docs excepted. It goes by extension and line counts are up to you:
+  non-manifest YAML in the wrong place and long inline content pass it.
+- **Not covered:** repo tooling outside `kubernetes/` (`scripts/`, `talos/`, `.github/`, `.claude/`).
+  The applications submodule also exempts `images/` (Docker build contexts) and the repo tooling at
+  its root (`renovate.json`, `.gitignore`).
+
 ## Build commands
 
 ```bash

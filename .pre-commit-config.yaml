@@ -52,6 +52,12 @@ repos:
   # checks (e.g. dangling-service) see Services and Deployments together.
   - repo: local
     hooks:
+      - id: files-dir
+        name: non-manifest files belong in files/ or policies/
+        language: fail
+        entry: Move it into files/ next to the kustomization.yaml that uses it (netpol expectations into policies/), see "Non-manifest files" in kubernetes/CLAUDE.md
+        files: ^kubernetes/
+        exclude: (\.ya?ml$|/(files|policies)/|(^|/)(CLAUDE|README)\.md$)
       - id: kube-linter
         name: kube-linter
         language: docker_image
