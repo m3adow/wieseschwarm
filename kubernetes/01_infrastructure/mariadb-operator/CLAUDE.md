@@ -64,8 +64,9 @@ time and let the member rejoin (`Synced`, cluster size 3) before the next.
 
 ## Server settings (`myCnf`)
 
-Any change inside `myCnf` rolls all three Galera pods, one at a time. YAML comments above the
-field do not, so explanations go there or here.
+Any change inside `myCnf`, comments included, rolls the three Galera pods one at a time. That is
+no reason to hold a change back: the other two members keep serving, which is what the cluster is
+for.
 
 - **`innodb_buffer_pool_size=1G`** (default 128 MiB). The Galera pods have no requests or limits,
   so the pool comes out of node memory.

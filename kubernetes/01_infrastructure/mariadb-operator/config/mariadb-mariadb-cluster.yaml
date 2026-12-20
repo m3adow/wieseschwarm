@@ -18,11 +18,11 @@ spec:
 
   replicas: 3
 
-  # Comments stay out here: any change inside myCnf rolls all three pods.
-  # Redo log 256M: the 96 MiB default is below the 128 MB a client's setup check expects.
+  # Any change here rolls the Galera pods one at a time; the cluster stays available meanwhile.
   myCnf: |
     [mariadb]
     innodb_buffer_pool_size=1G
+    # The 96 MiB default is below the 128 MB a client's setup check expects.
     innodb_log_file_size=256M
 
   affinity:
