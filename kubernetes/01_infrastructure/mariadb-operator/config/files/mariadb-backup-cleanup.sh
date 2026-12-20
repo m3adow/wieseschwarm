@@ -29,6 +29,9 @@ fail() {
 [ -n "${RCLONE_CONFIG_B2_ACCOUNT:-}" ] || fail "RCLONE_CONFIG_B2_ACCOUNT is not set"
 [ -n "${RCLONE_CONFIG_B2_KEY:-}" ] || fail "RCLONE_CONFIG_B2_KEY is not set"
 export RCLONE_CONFIG_B2_TYPE=b2
+# The remote comes from the environment; /dev/null keeps rclone's config in memory, so it stops
+# logging that it found no config file.
+export RCLONE_CONFIG=/dev/null
 rclone=${RCLONE:-rclone}
 remote="b2:${B2_PATH}"
 bucket=${B2_PATH%%/*}

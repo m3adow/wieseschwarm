@@ -17,6 +17,10 @@ for a in "$@"; do
   [ "$a" = --b2-versions ] && versions=1
   [ "$a" = --use-json-log ] && json=1
 done
+# Like rclone, complain when there is no config file to read.
+if [ "${RCLONE_CONFIG:-}" != /dev/null ]; then
+  echo '{"level":"notice","msg":"Config file \"/tmp/.rclone.conf\" not found - using defaults","source":"stub","time":"2026-12-20T00:00:00Z"}' >&2
+fi
 list() {
   cat "$STATE/current"
   if [ "$versions" = 1 ]; then cat "$STATE/old"; fi
@@ -54,7 +58,8 @@ chmod +x "$work/rclone"
 pass=0
 failed=0
 if command -v jq >/dev/null 2>&1; then has_jq=1; else has_jq=0 && echo "jq not found: JSON validity not checked"; fi
-# name, mode, expected exit (0 or 1 for "nonzero"), expected text; the bucket name must never show
+# name, mode, expected exit (0 or 1 for "nonzero"), expected text; the bucket name and rclone's
+# config-file notice must never show
 run() {
   name=$1 mode=$2 want=$3 text=$4
   mkdir -p "$work/$name"
@@ -66,7 +71,7 @@ run() {
   exit_ok=0
   if [ "$want" = 0 ]; then [ "$rc" = 0 ] && exit_ok=1; else [ "$rc" != 0 ] && exit_ok=1; fi
   case $out in *"$text"*) text_ok=1 ;; *) text_ok=0 ;; esac
-  case $out in *testbucket*) text_ok=0 ;; esac
+  case $out in *testbucket* | *"Config file"*) text_ok=0 ;; esac
   json_ok=1
   if [ "$has_jq" = 1 ] && ! printf '%s\n' "$out" | jq -e . >/dev/null 2>&1; then json_ok=0; fi
   if [ "$exit_ok" = 1 ] && [ "$text_ok" = 1 ] && [ "$json_ok" = 1 ]; then
