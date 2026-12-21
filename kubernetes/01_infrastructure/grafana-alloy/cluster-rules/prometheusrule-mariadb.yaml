@@ -11,11 +11,14 @@ spec:
     - name: mariadb
       rules:
         # Clears 30 minutes after the last slow query; the rows stay in the table until someone
-        # empties it. Quiet while a Job in mariadb ran: a dump's full-table SELECTs take seconds.
+        # empties it. Quiet while the nightly dump ran: its full-table SELECTs take seconds. Only
+        # that Job: the hourly mariadb-slow-log-count Job would otherwise mute it at random.
         - alert: MariaDBSlowQueries
           expr: |
             increase(mysql_global_status_slow_queries[30m]) > 0
-              unless on () max_over_time(kube_job_status_active{namespace="mariadb"}[35m]) > 0
+              unless on () max_over_time(
+                kube_job_status_active{namespace="mariadb", job_name=~"mariadb-nightly-.+"}[35m]
+              ) > 0
           labels:
             severity: warning
           annotations:
