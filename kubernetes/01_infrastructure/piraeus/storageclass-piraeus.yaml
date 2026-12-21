@@ -26,3 +26,19 @@ volumeBindingMode: WaitForFirstConsumer
 parameters:
   linstor.csi.linbit.com/storagePool: pool1
   linstor.csi.linbit.com/placementCount: "2"
+---
+# One unreplicated volume on the node of its first pod, which then runs only there. For workloads
+# that keep their own copies on other nodes (CLAUDE.md, "StorageClass").
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: piraeus-local
+provisioner: linstor.csi.linbit.com
+allowVolumeExpansion: true
+reclaimPolicy: Retain
+volumeBindingMode: WaitForFirstConsumer
+parameters:
+  linstor.csi.linbit.com/storagePool: pool1
+  linstor.csi.linbit.com/placementCount: "1"
+  # Without DRBD the CSI driver allows no remote access: the pod is pinned to the volume's node.
+  linstor.csi.linbit.com/layerList: storage

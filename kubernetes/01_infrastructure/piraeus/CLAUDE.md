@@ -6,10 +6,13 @@ Piraeus Datastore provides replicated block storage via DRBD + LVM_THIN. It is d
 Helm-based ArgoCD Application (`application-piraeus.yaml`) with config resources applied in the
 same wave (no separate config Application — all files are in this directory).
 
+One class, `piraeus-local`, gives unreplicated local volumes from the same pool, without DRBD
+(see "StorageClass").
+
 ## Storage pool layout
 
-All three nodes contribute a pool named `pool1` (the name the `piraeus-replicated` StorageClass
-references). All three share one disk layout and one `LinstorSatelliteConfiguration`.
+All three nodes contribute a pool named `pool1` (the name all three Piraeus StorageClasses
+reference). All three share one disk layout and one `LinstorSatelliteConfiguration`.
 
 | Node           | OS disk    | Storage disk   | Pool config                      |
 | -------------- | ---------- | -------------- | -------------------------------- |
@@ -41,7 +44,8 @@ LINSTOR.
 
 ## StorageClass
 
-Two classes, identical except for `reclaimPolicy` (`storageclass-piraeus.yaml`):
+Three classes (`storageclass-piraeus.yaml`). The first two are identical except for
+`reclaimPolicy`:
 
 - **`piraeus-replicated`**, the cluster default (`is-default-class: true`), `Retain`: a deleted
   claim leaves its volume and its disk space behind. Use it for anything that holds data an app
@@ -49,8 +53,14 @@ Two classes, identical except for `reclaimPolicy` (`storageclass-piraeus.yaml`):
 - **`piraeus-replicated-no-retain`**, `Delete`: the volume goes with its claim. Use it for scratch
   volumes, restore drills, tests, and content an app or operator rebuilds (a cache, a queue, a
   copy synced from elsewhere).
+- **`piraeus-local`**, `Retain`: one unreplicated thin volume on the node where its first pod
+  runs. `layerList: storage` leaves DRBD out and `placementCount` is `"1"`, so a write waits for
+  no second disk and no network. The pod then runs only on that node: linstor-csi allows access
+  from another node only with DRBD. The volume has no tiebreaker and is lost with that node's
+  drive. Only for workloads that keep their own copies on other nodes, never for an app with a
+  single volume.
 
-Both share these settings:
+The two replicated classes share these settings; `piraeus-local` shares all but `placementCount`:
 
 - `storagePool: pool1` — references the pool name configured above
 - `placementCount: "2"` — each volume gets two diskful DRBD replicas on distinct nodes, and
