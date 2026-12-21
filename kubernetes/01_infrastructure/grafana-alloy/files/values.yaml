@@ -92,6 +92,26 @@ clusterMetrics:
         - "container_cpu_usage_seconds_total"
         - "container_memory_working_set_bytes"
         - "container_network_transmit_bytes_total"
+        - "container_pressure_cpu_waiting_seconds_total"
+        - "container_pressure_io_waiting_seconds_total"
+    # The pressure counters tell why a Galera member was slow (mariadb-operator/CLAUDE.md, "Slow
+    # query log"). Only the mariadb containers keep them: 6 series, not about 300.
+    extraMetricProcessingRules: |
+      rule {
+        source_labels = ["__name__", "namespace", "container"]
+        regex         = "container_pressure_.+;mariadb;mariadb"
+        target_label  = "__tmp_keep_pressure"
+        replacement   = "1"
+      }
+      rule {
+        source_labels = ["__name__", "__tmp_keep_pressure"]
+        regex         = "container_pressure_.+;"
+        action        = "drop"
+      }
+      rule {
+        regex  = "__tmp_keep_pressure"
+        action = "labeldrop"
+      }
 
 # node-exporter is a SEPARATE feature from clusterMetrics — clusterMetrics has
 # no node-exporter source at all (it only covers kubelet/cadvisor/apiServer/

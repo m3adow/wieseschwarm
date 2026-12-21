@@ -338,7 +338,7 @@ app, which is not used here. With them the cluster sent about 7,200 billed serie
 free tier's 10,000; with the keep-lists it sends about 2,000 (2026-11-23). `kubeletResource`
 and `selfReporting` are off for the same reason: no rule reads their series.
 
-**The one exception is right-sizing** (user, 2026-12-20): `container_cpu_usage_seconds_total` and
+**The first exception is right-sizing** (user, 2026-12-20): `container_cpu_usage_seconds_total` and
 `container_memory_working_set_bytes` (cadvisor) plus `kube_pod_container_resource_requests` and
 `kube_pod_container_resource_limits` (kube-state-metrics) are kept for dashboards, so usage can be
 compared with requests and limits per container over weeks. About 650 series. Every pod restart
@@ -365,6 +365,15 @@ max by (namespace, container) (kube_pod_container_resource_requests{resource="cp
 
 The VPA's own view (target, upper bound) is not a metric: kube-state-metrics no longer exports VPA
 objects, so read it with `kubectl -n <ns> describe vpa`.
+
+**The second exception is diagnosis** (user, 2026-12-21):
+`container_pressure_cpu_waiting_seconds_total` and `container_pressure_io_waiting_seconds_total`
+(cadvisor) count the seconds a container's tasks waited for CPU or for I/O. No rule reads them; a
+person does after `MariaDBSlowQueries`, to see what a Galera member waited for
+(`mariadb-operator/CLAUDE.md`, "Slow query log"). Only the `mariadb` containers in namespace
+`mariadb` keep them, 6 series: `cadvisor.extraMetricProcessingRules` in `files/values.yaml` drops
+them for every other container, which would be about 300 series. The first of its three rules
+names the containers that keep them; widen its regex to watch another one.
 
 **A rule that reads a metric from one of these sources adds it to that source's
 `includeMetrics` in the same change.** That holds for rules in `cluster-rules/` and for an

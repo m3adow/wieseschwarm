@@ -129,10 +129,42 @@ in the CSV table `mysql.slow_log` (`log_output=TABLE`), not in a file:
   Clients on MaxScale port 3307 send everything to the primary, so look there first.
 
 ```bash
-for p in 0 1 2; do kubectl -n mariadb exec mariadb-cluster-$p -c mariadb -- sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -t -e "SELECT start_time, query_time, rows_examined, db, LEFT(sql_text, 120) AS query FROM mysql.slow_log ORDER BY start_time DESC LIMIT 10"'; done
+for p in 0 1 2; do kubectl -n mariadb exec mariadb-cluster-$p -c mariadb -- sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -t -e "SELECT start_time, user_host, query_time, lock_time, rows_examined, rows_affected, db, LEFT(sql_text, 120) AS query FROM mysql.slow_log ORDER BY start_time DESC LIMIT 10"'; done
 ```
 
 `TRUNCATE mysql.slow_log` empties it once a look is done.
+
+**Reading a row.** The table cannot say why a statement was slow: MariaDB does not support
+`log_slow_verbosity` (plan, `EXPLAIN`, engine statistics) with `log_output=TABLE`.
+
+- **Who sent it:** `user_host` names the database user, and every application has its own. The
+  host is a MaxScale pod for all of them. The application's own log around `start_time` shows the
+  request.
+- **A plan problem:** `rows_examined` is far above the rows the statement returned or changed.
+  `EXPLAIN` it.
+- **A stall:** it examined a handful of rows, such as an update of one row by its primary key.
+  Then the member waited, and two counters of its `mariadb` container say for what. Each counts
+  the seconds in which a task of the container waited:
+
+  ```promql
+  increase(container_pressure_io_waiting_seconds_total{namespace="mariadb", container="mariadb"}[2m])
+  increase(container_pressure_cpu_waiting_seconds_total{namespace="mariadb", container="mariadb"}[2m])
+  ```
+
+  | Spike when the statement ran   | The member waited for                                                           |
+  | ------------------------------ | ------------------------------------------------------------------------------- |
+  | I/O wait, about the query time | storage: the redo log's fsync on the DRBD volume (local NVMe or peer, not told) |
+  | CPU wait                       | CPU: the Galera pods have no requests, so they are `BestEffort`                 |
+  | neither                        | something else; Galera's replication between the members is what is left        |
+
+  For scale: in a quiet minute of 2026-12-21 the primary gained 0.08 s of I/O wait (50 fsyncs at
+  1.5 ms) and 0.05 s of CPU wait. Two more causes show in `SHOW GLOBAL STATUS`, counted since the
+  member's start: `wsrep_flow_control_paused_ns` (Galera throttled the member) and
+  `Innodb_row_lock_time_max` (the longest wait for a row lock, in ms).
+
+The counters exist because of 2026-12-21: an update of one row took 1.1 s, flow control and row
+locks were ruled out, and no metric kept then could tell storage from CPU. Only these containers
+keep them (`grafana-alloy/CLAUDE.md`, "Keep-lists").
 
 **Alerting.** The operator runs a mysqld-exporter (`metrics` in the MariaDB CR) that reads the
 `Slow_queries` counter of each member. Its own ServiceMonitor is off because it can't drop series
