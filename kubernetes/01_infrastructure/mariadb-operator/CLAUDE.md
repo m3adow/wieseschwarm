@@ -141,9 +141,12 @@ members instead and keeps only `mysql_up` and `mysql_global_status_slow_queries`
 `grafana-alloy/cluster-rules/prometheusrule-mariadb.yaml`:
 
 - `MariaDBSlowQueries`: a member counted slow queries in the last 30 minutes. It stays quiet
-  while any Job in `mariadb` ran in the last 35 minutes: the nightly dump's full-table `SELECT`s
-  take several seconds and land in the table every night. Read them with the rest; a dump shorter
-  than one scrape interval can still slip through and fire it.
+  while a `mariadb-nightly-*` Job ran in the last 35 minutes: the nightly dump's full-table
+  `SELECT`s take several seconds and land in the table every night. Read them with the rest; a dump
+  shorter than one scrape interval can still slip through and fire it. A one-off dump (a `Backup`
+  without schedule) fires it too; whoever started it knows why. Only the nightly Job counts: the
+  hourly `mariadb-slow-log-count` Job runs in the same namespace and would mute the alert for 35
+  minutes whenever a scrape caught it.
 - `MariaDBMetricsAbsent`: no member reported for 15 minutes, so the first rule is blind.
 
 **Reminder to empty it.** The exporter can't count the table's rows: for a CSV table
