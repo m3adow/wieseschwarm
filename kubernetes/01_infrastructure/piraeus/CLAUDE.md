@@ -58,7 +58,9 @@ Three classes (`storageclass-piraeus.yaml`). The first two are identical except 
   no second disk and no network. The pod then runs only on that node: linstor-csi allows access
   from another node only with DRBD. The volume has no tiebreaker and is lost with that node's
   drive. Only for workloads that keep their own copies on other nodes, never for an app with a
-  single volume.
+  single volume. `linstor resource list` shows such a volume with one row, layers `STORAGE`,
+  state `Created` and an empty usage column: that is not a missing copy. Used by the Galera
+  members' data and config volumes (`mariadb-operator/CLAUDE.md`, "Volumes").
 
 The two replicated classes share these settings; `piraeus-local` shares all but `placementCount`:
 
@@ -100,8 +102,9 @@ volumes were patched to `Retain` one by one, and the applications' rebuildable c
 recreated on `piraeus-replicated-no-retain` right after it. A claim's class can't
 change either, so claims made before the switch keep naming `piraeus-replicated` in git.
 
-**Known regression:** the MariaDB operator's config volumes name no class, so one it recreates
-gets `Retain` and leaves its old volume `Released` (`mariadb-operator/CLAUDE.md`). Any other claim
+**Known regression:** MaxScale's volumes name no class; today they carry `Delete`, but one the
+operator creates anew gets `Retain` and leaves its old volume `Released`
+(`mariadb-operator/CLAUDE.md`). Any other claim
 for rebuildable content that still names `piraeus-replicated` behaves the same: switch its manifest
 to `piraeus-replicated-no-retain` when it is next recreated.
 
@@ -151,7 +154,16 @@ node is off, no volume has a tiebreaker left, so touch no other node until it is
 2. `kubectl drain` the node, so its pods move away before step 3 and no disk is detached under a
    running app. (`toggle-disk --migrate-from` would do step 3 in one command, but it refuses
    volumes in use and deletes the old copy instead of leaving a diskless one.)
-3. Per volume with a disk on the node, add a copy on the node that has none:
+3. First the `piraeus-local` volumes (one row, layers `STORAGE`): they have no other copy,
+   `toggle-disk` cannot move them, and step 5 fails while any resource still uses the pool
+   (LINSTOR refuses to delete a storage pool in use). With the node drained and the old drive still
+   in, delete their claims and set the `Released` volumes to `Delete` (recipe under
+   "StorageClass"); for a Galera member these are `storage-mariadb-cluster-<N>` and
+   `galera-mariadb-cluster-<N>`. Check that `linstor resource list` shows nothing left on the
+   node. The member's new claims are created when its pod can start again after step 6
+   ("Replacing a member's volumes" in `mariadb-operator/CLAUDE.md`). Not rehearsed, and neither is
+   a drive that dies unplanned, which leaves resources on a vanished volume group. Then, per
+   replicated volume with a disk on the node, add a copy on the node that has none:
    `linstor resource toggle-disk <other> <res> --storage-pool pool1`. Wait until that copy is
    `UpToDate`, then remove the disk from the old node:
    `linstor resource toggle-disk <node> <res> --diskless`.

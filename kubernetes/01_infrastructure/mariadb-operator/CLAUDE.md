@@ -62,6 +62,11 @@ With three nodes for three members, a Galera member evicted by a drain has nowhe
 (`minAvailable: 50%`) then blocks the next eviction, so a second drain waits. Drain one node at a
 time and let the member rejoin (`Synced`, cluster size 3) before the next.
 
+Each member is also pinned by its volumes: they are `piraeus-local`, one copy on the member's node,
+and the pod runs only there (see "Volumes"). A member whose node fails stays down until its node is
+back, as before: its pod stays bound to that node.
+A member whose drive dies needs new volumes: "Replacing a member's volumes" below.
+
 ## Server settings (`myCnf`)
 
 Any change inside `myCnf`, comments included, rolls the three Galera pods one at a time. That is
@@ -72,9 +77,17 @@ for.
   so the pool comes out of node memory.
 - **`innodb_log_file_size=256M`** (default 96 MiB): a client's setup check warns below 128 MB.
   On 2026-12-20 each node wrote about 7.5 MB of redo an hour on a quiet afternoon, so the
-  default was far from full; the raise is headroom for write bursts and costs about 1 GiB of disk
-  in total (three nodes, two Piraeus copies each). MariaDB can resize it live (`SET GLOBAL`), but
+  default was far from full; the raise is headroom for write bursts and costs about 0.5 GiB of
+  disk in total (three members, one copy each). MariaDB can resize it live (`SET GLOBAL`), but
   the line in git rolls the pods anyway.
+
+## Startup probe
+
+`startupProbe.failureThreshold: 30` in the MariaDB CR: the first check after 20 s, then 30 checks
+10 s apart, about 5 minutes. The probe asks the agent's `/liveness`, which needs local SQL, and a
+member that joins by a full state transfer (SST) answers none until the transfer ends. The default
+of 3 failures kills it within 50 s. On local volumes an SST is how a member that lost its volumes
+comes back: 1.8 GiB took about 40 s on 2026-12-21. Changing the probe rolls the pods.
 
 ## Backup retention
 
@@ -151,14 +164,15 @@ for p in 0 1 2; do kubectl -n mariadb exec mariadb-cluster-$p -c mariadb -- sh -
   increase(container_pressure_cpu_waiting_seconds_total{namespace="mariadb", container="mariadb"}[2m])
   ```
 
-  | Spike when the statement ran   | The member waited for                                                           |
-  | ------------------------------ | ------------------------------------------------------------------------------- |
-  | I/O wait, about the query time | storage: the redo log's fsync on the DRBD volume (local NVMe or peer, not told) |
-  | CPU wait                       | CPU: the Galera pods have no requests, so they are `BestEffort`                 |
-  | neither                        | something else; Galera's replication between the members is what is left        |
+  | Spike when the statement ran   | The member waited for                                                                                                   |
+  | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+  | I/O wait, about the query time | storage: the redo log's fsync on the member's own NVMe, in the thin pool it shares with every other volume of that node |
+  | CPU wait                       | CPU: the Galera pods have no requests, so they are `BestEffort`                                                         |
+  | neither                        | something else; Galera's replication between the members is what is left                                                |
 
-  For scale: in a quiet minute of 2026-12-21 the primary gained 0.08 s of I/O wait (50 fsyncs at
-  1.5 ms) and 0.05 s of CPU wait. Two more causes show in `SHOW GLOBAL STATUS`, counted since the
+  For scale, on DRBD before the move to local volumes: in a quiet minute of 2026-12-21 the primary
+  gained 0.08 s of I/O wait (50 fsyncs at 1.5 ms) and 0.05 s of CPU wait. On `piraeus-local` right
+  after the move: 1.0 ms per fsync (14 fsyncs in two quiet minutes). Two more causes show in `SHOW GLOBAL STATUS`, counted since the
   member's start: `wsrep_flow_control_paused_ns` (Galera throttled the member) and
   `Innodb_row_lock_time_max` (the longest wait for a row lock, in ms).
 
@@ -200,16 +214,172 @@ The exporter logs in as `mariadb-cluster-metrics`, a `User` and `Grant` the oper
 a generated password, and reaches the members through the baseline's same-namespace rule. Alloy
 reaches it through `network-policies/mariadb/networkpolicy-allow-alloy-metrics.yaml`.
 
-## Volumes and the default StorageClass
+## Volumes
 
-The data volumes (`storage-mariadb-cluster-*`) name `piraeus-replicated` in the MariaDB CR and
-were patched to `Retain` on 2026-12-19. The Galera config volumes (`galera-mariadb-cluster-*`,
-`galera.config.volumeClaimTemplate`) and MaxScale's (`storage-mariadb-cluster-maxscale-*`,
-`config.volumeClaimTemplate` in the MaxScale CR) name no class, keep `Delete`, and hold only what
-the operator writes. **Known regression:** if the operator ever recreates one of them, it gets the
-default class, now `Retain`, and its old volume stays `Released` until cleaned up
-(`piraeus/CLAUDE.md`). Naming `piraeus-replicated-no-retain` in those templates would change a
-StatefulSet's immutable volume templates, so they stay as they are.
+Since 2026-12-21 the data volumes (`storage-mariadb-cluster-*`, 20Gi) and the Galera config
+volumes (`galera-mariadb-cluster-*`, 100Mi) are `piraeus-local`: one thin volume on the member's
+node, no DRBD (`piraeus/CLAUDE.md`, "StorageClass"). Galera keeps three copies of the database
+itself; DRBD added a second disk and the network to every commit. On node 2, 500 synced 4k
+writes took 2.2 to 2.6 ms each on `piraeus-local` and 5.9 ms on `piraeus-replicated-no-retain`
+(the same DRBD path as `piraeus-replicated`). The one-row commit stalls of 2026-12-21 were storage
+waits on the DRBD path (slow-query log above); whether they stopped is not known yet. The member's
+own NVMe and the thin pool it shares are still in the path; the next lever would be
+`innodb_flush_log_at_trx_commit=2`, at the cost of up to about 1 s of commits if all three members
+crash at once.
+
+MaxScale's volumes (`storage-mariadb-cluster-maxscale-*`) name no class and stay replicated: its
+pods may move between nodes. Today they carry `Delete` (created before the default turned
+`Retain`), so a volume goes with its claim. **Known regression:** one the operator creates anew
+gets the default class, `Retain`, and its old volume then stays `Released` until cleaned up
+(`piraeus/CLAUDE.md`).
+
+**Both classes in the CR are immutable.** The operator's webhook refuses changes to
+`spec.storage.storageClassName` and `spec.galera.config.volumeClaimTemplate`, so changing either
+means "Rebuilding the cluster" below. Moving the volumes there cost a stop of 9 minutes.
+
+### Checking for a split brain
+
+After any Galera recovery (a full outage, a power cut, the rebuild's fallback) the members can come
+up as two primary components. On 2026-12-21 a recovery left one member `Primary` alone and two
+`Primary` together; the operator reported "Galera cluster is healthy" (`minClusterSize` is 1) and
+MaxScale listed the lone member as `Synced`. Read every member:
+
+```bash
+for p in 0 1 2; do kubectl -n mariadb exec mariadb-cluster-$p -c mariadb -- sh -c 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -N -e "SELECT @@hostname, VARIABLE_NAME, VARIABLE_VALUE FROM information_schema.GLOBAL_STATUS WHERE VARIABLE_NAME IN (\"wsrep_cluster_conf_id\",\"wsrep_cluster_size\",\"wsrep_cluster_state_uuid\",\"wsrep_cluster_status\",\"wsrep_local_state_comment\") ORDER BY VARIABLE_NAME"'; done
+```
+
+Healthy: the same `wsrep_cluster_conf_id` and state UUID on all three, size 3, `Primary`,
+`Synced`. A split shows different configuration IDs and sizes that add up to 3. Repair: make sure
+the lone member no longer carries the operator's bootstrap setting (`ls /etc/mysql/mariadb.conf.d/`
+in its `mariadb` container lists only `0-galera.cnf`; a member restarted with it still in place
+aborts with "It may not be safe to bootstrap", and the operator removes it after its
+`clusterBootstrapTimeout` of 10 minutes at the latest), then delete the pod of the smaller
+component. It joins the larger one (rehearsal: by incremental transfer within seconds). Compare
+the per-table checksums of the members afterwards (step 2 of "Rebuilding the cluster").
+
+### Replacing a member's volumes
+
+To start one member afresh, or after its drive was replaced (`piraeus/CLAUDE.md`, "Replacing a
+storage drive"). Prefer a member that is not MaxScale's primary. Gate first: the other two members
+`Synced` with cluster size 2 or 3 and the same `wsrep_cluster_conf_id` ("Checking for a split
+brain"), and `GaleraConfigured=True` on the CR. Without that condition, member 0 on an empty volume
+would bootstrap a cluster of its own.
+
+```bash
+kubectl -n mariadb delete pvc storage-mariadb-cluster-<N> galera-mariadb-cluster-<N> --wait=false
+kubectl -n mariadb delete pod mariadb-cluster-<N>
+```
+
+The StatefulSet creates both claims again on `piraeus-local` and the pod with them; anti-affinity
+leaves it the member's own node. It refills by SST: 1.8 GiB in about 40 s, `Ready` after about a
+minute (rehearsed on 2026-12-21 on a throwaway cluster, one member started afresh with its drive
+intact; a drive swap has not been rehearsed). Check that both claims are `Bound` to new volumes
+without a deletion timestamp; if the pod came back on a claim that is still being deleted, delete
+the pod again. Close with the split-brain check: size 3 and one configuration ID on all three. The
+old volumes are `Retain` and turn `Released`: clean them up with the recipe in
+`piraeus/CLAUDE.md`.
+
+### Rebuilding the cluster
+
+For a change of an immutable field. Done on 2026-12-21 to move to `piraeus-local`: 9 minutes
+without clients; the database (about 1.7 GiB on each member's disk, an 85 MB gzipped dump)
+restored in 2 minutes. Clients reach the database only through MaxScale. They lose it for the
+window and reconnect by themselves (one restarted 5 times meanwhile), so check each application
+afterwards.
+
+**Not covered: restoring after losing all volumes.** The only dump then is the nightly one, which
+carries the `mysql` schema and, without `--skip-no-autocommit`, restores each table as one
+transaction (step 3). Restoring it into Galera is untested.
+
+In order:
+
+1. **Pause ArgoCD** for `mariadb-operator-config`
+   (`argocd.argoproj.io/skip-reconcile=true`), then merge the manifest change. With the old CR
+   present its sync would fail on the webhook.
+2. **Cordon and freeze.** `spec.maintenance: {enabled: true, cordon: true}` on the `MaxScale` CR
+   empties its Service's endpoints; `spec.maintenance: {enabled: true, readOnly: true}` on the
+   `MariaDB` CR sets `read_only` on every member. Take per-table checksums on each member as the
+   reference (`CHECKSUM TABLE … EXTENDED` over every table outside the system schemas: 235
+   tables, 4 s per member). Check: the MaxScale Service has no endpoints, `SELECT
+@@global.read_only` prints 1 on each member, and the three reference files are identical (they
+   differ while a client still writes).
+3. **Dump.** A one-off `Backup` with `databases` set to the application schemas and
+   `args: [--skip-no-autocommit, --order-by-primary, --skip-dump-date]`, stored on a claim
+   (`storage.persistentVolumeClaim`; the claim gets the `Backup`'s name). Without the first flag
+   mariadb-dump 11.8 wraps each table in one transaction, which Galera replicates as one write
+   set: in the rehearsal a 0.8 GB table became a 1.4 GB write set whose gcache page did not fit
+   the drill's 4Gi volume, and two members crashed (production has 20Gi volumes and its largest
+   table held about 150 MiB, but the risk grows with the data). The other two keep row order and
+   header stable, so step 8 can compare the dumps byte for byte. Not the `mysql` schema: Galera
+   replicates only InnoDB tables, and upstream documents that restored rows of
+   `mysql.global_priv` reach one member only (assumed for the other non-InnoDB system tables).
+   So, before the dump, check that the application schemas hold InnoDB tables only (a query on
+   `information_schema.tables` with `engine <> 'InnoDB'` must return nothing), and save the
+   account list (`SELECT CONCAT(User, '@', Host) FROM mysql.global_priv`): every account must
+   come back from the image or a `User` object, and one made by hand would be lost. Routines and
+   events are dumped (the operator passes `--events --routines`). The dump goes to a claim, not
+   to B2: a database-only file next to the nightly dumps would be taken as the latest by a later
+   restore. Check the file: the last line `-- Dump completed`, one `CREATE TABLE` per table, no
+   `AUTOCOMMIT` or `COMMIT` lines. Also save the six data and config claims as JSON for the
+   fallback, and run the nightly CronJob once by hand, for a full dump in B2.
+4. **Delete the CR.** `kubectl -n mariadb delete mariadb mariadb-cluster --cascade=foreground --wait=false`,
+   wait until no pod, StatefulSet or operator-owned `User` (`mariadb-cluster-mariadb-sys`,
+   `mariadb-cluster-metrics`; MaxScale's four stay) is left, then delete the
+   ClusterRoleBinding `mariadb-cluster-mariadb-<first 8 characters of the CR's UID>:auth-delegator`.
+   The operator makes the namespaced CR the owner of that cluster-scoped binding; the garbage
+   collector cannot resolve such an owner (`OwnerRefInvalidNamespace`), never deletes it, and a
+   foreground deletion waits for it forever. Then delete the six claims. Data and config volumes
+   are `Retain` (the config volumes only since this rebuild; before it they were `Delete` and went
+   with their claims) and stay as the fallback.
+5. **Create the CR** from git with `kubectl create`, never with `bootstrapFrom` in the manifest:
+   the operator restores it whenever the `BackupRestored` condition is missing, so a later
+   recreate of the CR would load the old dump over live data. Wait for three ready members and
+   six `piraeus-local` claims, each member's two on one node (2 minutes on 2026-12-21).
+6. **Bring the accounts back.** The `User`, `Grant` and `Database` objects keep their old `Ready`
+   and are not applied to the new server by themselves (MaxScale shows `Auth Error`). Any
+   annotation change makes the operator apply them within seconds:
+   `kubectl annotate users.k8s.mariadb.com,grants.k8s.mariadb.com,databases.k8s.mariadb.com -A --all rebuild/touched=<time> --overwrite`.
+   If MaxScale still shows `Auth Error` a minute later, restart the operator. Then diff the account
+   list against the one saved in step 3: no line may differ.
+7. **Restore** with a `Restore` whose `backupRef` names the `Backup` and whose own name differs
+   from it: both create a Job named after themselves, and a `Restore` named like its `Backup`
+   finds the finished dump Job and reports `Complete` without restoring anything. Check that the
+   Job is owned by the `Restore`, and watch the members' restart counts: a restart means a write
+   set too large (step 3), and is a stop.
+8. **Prove it.** The checksums on all three new members equal the reference, and a second dump of
+   the new cluster with the same options is byte-identical to the first once `AUTO_INCREMENT=`
+   values are stripped.
+9. **Lift the cordon** (`spec.maintenance: null` on the `MaxScale` CR; the new `MariaDB` CR comes
+   from git without one), then resume ArgoCD with `argocd.argoproj.io/refresh=hard`.
+
+Afterwards: delete the `Backup`, `Restore` and the dump's claims (a `Backup` does not own its
+claim), and the old volumes once the new cluster has run a day. The hourly slow-log count Job
+fails during the window; delete the failed Job. The new slow log fills at once: on 2026-12-21 with
+four restore `INSERT`s of about 1 MB at 1.1 s and three full-table `SELECT`s of the second dump.
+A rebuild also replaces the CA and certificates (MaxScale uses none) and drops
+`mysql.maxscale_config`, MaxScale's table for syncing its configuration; in the rehearsal MaxScale
+did not recreate it and logged nothing about it.
+
+**Fallback**, until the cordon is lifted; afterwards clients write to the new cluster and going
+back loses those writes. Rehearsed on 2026-12-21 with all six claims:
+
+1. Delete the new CR as in step 4, with its own binding, and its six claims.
+2. Remove `spec.claimRef.uid` and `spec.claimRef.resourceVersion` from the six old volumes; they
+   turn `Available`.
+3. Create the six claims again from the JSON saved in step 3, with name, namespace, the labels
+   (`app.kubernetes.io/name: mariadb`, `app.kubernetes.io/instance: mariadb-cluster`,
+   `pvc.k8s.mariadb.com/role`), access modes, size, class and `spec.volumeName`. The operator
+   finds its data claims by those labels, and runs a recovery only when it finds them bound at
+   creation; otherwise it initialises a new, empty cluster.
+4. Create the old CR (the manifest before the change). Allow 15 minutes: in the rehearsal the
+   first bootstrap failed and the operator retried after its 10-minute `clusterBootstrapTimeout`.
+5. Check for a split brain (it happened in the rehearsal), compare the per-table checksums with
+   the reference of step 2, lift the cordon, revert the manifest change with a PR, and resume
+   ArgoCD only once the revert is merged.
+
+If only the data volumes are left (config volumes that were `Delete`, as on 2026-12-21), create
+only the three data claims: the init container rewrites the Galera config on every start.
+Untested.
 
 ## Stale status after node drains
 
@@ -225,7 +395,9 @@ kubectl exec -n mariadb mariadb-cluster-0 -c mariadb -- sh -c \
   'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" -e "SHOW STATUS LIKE \"wsrep_%\"" | grep -E "cluster_size|local_state_comment|cluster_status"'
 ```
 
-If every member reports `Synced`, cluster size 3 and `Primary`, delete the `mariadb-operator` pod.
+Better, use the per-member loop in "Checking for a split brain": one member's view cannot show a
+split. If every member reports `Synced`, cluster size 3 and `Primary`, delete the
+`mariadb-operator` pod.
 The new pod recomputes both statuses within seconds. Do this before draining another node, so
 the operator never handles Galera recovery from a stale view.
 
