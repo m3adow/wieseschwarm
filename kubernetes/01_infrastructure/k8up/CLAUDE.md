@@ -149,6 +149,23 @@ When the deadline passes, the Job controller stops the run and marks the Job `Fa
 (critical) about 5 minutes later, a check or prune `K8upScheduleJobFailed`, and `KubeJobFailed`
 stays until the failed Job is deleted. Nothing needs repair; the next scheduled run retries.
 
+**`K8upScheduleJobFailed` outlives the cleanup.** It reads `k8up_schedule_last_job_succeeded`,
+which the operator keeps in memory per schedule and job type and sets only when a job whose k8up
+object carries the label `k8up.io/schedule-name` finishes (`operator/job/job.go`). Deleting the
+failed Job or its `Check` changes nothing, so after a failed weekly `check` the alert fires for a
+week. A one-off `Check` with the Schedule's backend and that label sets it back once it succeeds
+(tested 2026-12-21 on v2.16.1: the alert cleared at the next evaluation):
+
+```bash
+kubectl -n <namespace> get schedule <schedule> -o json | jq '{apiVersion: "k8up.io/v1", kind: "Check",
+  metadata: {generateName: "check-manual-", namespace: .metadata.namespace,
+    labels: {"k8up.io/schedule-name": .metadata.name}},
+  spec: {backend: .spec.backend, activeDeadlineSeconds: 1500}}' | kubectl create -f -
+```
+
+A failed `prune` sets its own value the same way, but a one-off `Prune` also needs the Schedule's
+`retention`; that variant is untested.
+
 **Why 25 minutes and not more.** A killed run leaves its repository lock behind: the kubelet
 signals k8up, which then kills restic outright (`exec.CommandContext`), so restic never unlocks.
 restic treats a lock as stale only 30 minutes after its last refresh, k8up's `restic unlock`
