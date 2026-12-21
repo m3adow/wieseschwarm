@@ -13,10 +13,16 @@ spec:
     key: rootPassword
 
   storage:
-    storageClassName: piraeus-replicated
+    # Immutable (webhook). Changing it means rebuilding the cluster: CLAUDE.md, "Volumes".
+    storageClassName: piraeus-local
     size: 20Gi
 
   replicas: 3
+
+  # A member that joins by SST answers no SQL until the transfer ends, and the default of 3
+  # failures kills it within 50 s. First check after 20 s, then every 10 s: about 5 minutes.
+  startupProbe:
+    failureThreshold: 30
 
   # Any change here rolls the Galera pods one at a time; the cluster stays available meanwhile.
   myCnf: |
@@ -65,6 +71,15 @@ spec:
     enabled: true
     recovery:
       enabled: true
+    # The config volume sits next to the data: a member needs no replicated volume to start.
+    config:
+      volumeClaimTemplate:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: piraeus-local
+        resources:
+          requests:
+            storage: 100Mi
 
   maxScaleRef:
     name: mariadb-cluster-maxscale
