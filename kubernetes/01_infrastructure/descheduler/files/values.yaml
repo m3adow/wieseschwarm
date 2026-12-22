@@ -1,0 +1,61 @@
+---
+kind: CronJob
+schedule: "5 0 * * *"
+timeZone: Europe/Berlin
+startingDeadlineSeconds: 3600
+successfulJobsHistoryLimit: 1
+failedJobsHistoryLimit: 1
+resources:
+  requests:
+    cpu: 20m
+    memory: 64Mi
+  limits:
+    # null removes the chart's CPU limit.
+    cpu: null
+    memory: 256Mi
+deschedulerPolicy:
+  maxNoOfPodsToEvictTotal: 2
+  profiles:
+    - name: default
+      pluginConfig:
+        - name: DefaultEvictor
+          args:
+            nodeFit: true
+            minPodAge: 1h
+            podProtections:
+              defaultDisabled:
+                - PodsWithLocalStorage
+              # A Piraeus volume does not pin its pod: CLAUDE.md, "Pods with volumes".
+              extraEnabled:
+                - PodsWithPVC
+        - name: LowNodeUtilization
+          args:
+            thresholds:
+              memory: 40
+            targetThresholds:
+              memory: 60
+            # Every infra namespace; add a new one here. Only "exclude" is supported.
+            evictableNamespaces:
+              exclude:
+                - argocd
+                - cert-manager
+                - cloudflared
+                - csi-rclone
+                - external-dns
+                - k8up
+                - kube-system
+                - mariadb
+                - mariadb-operator
+                - metallb-system
+                - metrics-server
+                - monitoring
+                - piraeus-datastore
+                - reflector
+                - reloader
+                - sops-secrets-operator
+                - traefik
+                - vpa
+      plugins:
+        balance:
+          enabled:
+            - LowNodeUtilization
