@@ -31,6 +31,7 @@ spec:
     spec:
       # Never calls the Kubernetes API, so no token for an attacker to take.
       automountServiceAccountToken: false
+      hostUsers: false
       securityContext:
         runAsNonRoot: true
         # nginx uid/gid in nginx:alpine; shared by all containers
@@ -49,6 +50,10 @@ spec:
           image: busybox:1.38.0
           securityContext:
             readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           resources:
             requests:
               cpu: 5m
@@ -69,6 +74,10 @@ spec:
           image: mariadb:12.3.4
           securityContext:
             readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           resources:
             requests:
               cpu: 10m
@@ -94,6 +103,10 @@ spec:
           image: nginx:1.31.11-alpine
           securityContext:
             readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           ports:
             - name: http
               containerPort: 80
@@ -122,6 +135,10 @@ spec:
           image: nginx/nginx-prometheus-exporter:1.5.5
           securityContext:
             readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           args:
             - --nginx.scrape-uri=http://localhost:8080/stub_status
           ports:
