@@ -19,6 +19,15 @@ spec:
 
   replicas: 3
 
+  # Peak 1.6 GiB with the 1 GiB buffer pool; the limit leaves room for an SST and big
+  # write sets. No request meant BestEffort: CLAUDE.md, "Requests and limits".
+  resources:
+    requests:
+      cpu: 250m
+      memory: 2Gi
+    limits:
+      memory: 4Gi
+
   # A member that joins by SST answers no SQL until the transfer ends, and the default of 3
   # failures kills it within 50 s. First check after 20 s, then every 10 s: about 5 minutes.
   startupProbe:
@@ -69,6 +78,20 @@ spec:
 
   galera:
     enabled: true
+    agent:
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          memory: 128Mi
+    initContainer:
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          memory: 128Mi
     recovery:
       enabled: true
     # The config volume sits next to the data: a member needs no replicated volume to start.
