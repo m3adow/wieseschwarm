@@ -12,6 +12,13 @@ spec:
 
   replicas: 2
 
+  resources:
+    requests:
+      cpu: 25m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
   # Not antiAffinityEnabled: that also keeps MaxScale off MariaDB nodes (5 nodes needed).
   affinity:
     podAntiAffinity:

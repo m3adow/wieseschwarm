@@ -73,13 +73,34 @@ Any change inside `myCnf`, comments included, rolls the three Galera pods one at
 no reason to hold a change back: the other two members keep serving, which is what the cluster is
 for.
 
-- **`innodb_buffer_pool_size=1G`** (default 128 MiB). The Galera pods have no requests or limits,
-  so the pool comes out of node memory.
+- **`innodb_buffer_pool_size=1G`** (default 128 MiB). The members' memory request and limit are
+  sized around it: raise them together ("Requests and limits").
 - **`innodb_log_file_size=256M`** (default 96 MiB): a client's setup check warns below 128 MB.
   On 2026-12-20 each node wrote about 7.5 MB of redo an hour on a quiet afternoon, so the
   default was far from full; the raise is headroom for write bursts and costs about 0.5 GiB of
   disk in total (three members, one copy each). MariaDB can resize it live (`SET GLOBAL`), but
   the line in git rolls the pods anyway.
+
+## Requests and limits
+
+| Container                 | CPU request | Memory request | Memory limit |
+| ------------------------- | ----------- | -------------- | ------------ |
+| `mariadb` (each member)   | 250m        | 2Gi            | 4Gi          |
+| `agent`, `init`           | 10m         | 32Mi           | 128Mi        |
+| `maxscale` (each replica) | 25m         | 64Mi           | 256Mi        |
+
+- **Why they exist:** until 2026-12-22 the pods had none and were `BestEffort`: the first to be
+  killed when a node runs short of memory, the last in line for CPU, and invisible to the
+  scheduler.
+- **Where the numbers come from:** in the week up to 2026-12-22, which held a large import and
+  the rebuild on local volumes, a member peaked at 1.6 GiB (the 1 GiB buffer pool plus
+  connections and Galera), MaxScale at 50 MiB, the agent at 20 MiB. The request sits above the
+  peak, so the kubelet does not pick a member first when it evicts. The limit leaves room for a
+  state transfer and for large write sets, which every member applies at the same time: a limit
+  that is too tight would kill all three together.
+- **No CPU limit**, as everywhere (`kubernetes/CLAUDE.md`, "Resource requests and limits"), and no
+  VPA on these pods.
+- Check a week's peak against them with the right-sizing queries in `grafana-alloy/CLAUDE.md`.
 
 ## Startup probe
 
@@ -167,7 +188,7 @@ for p in 0 1 2; do kubectl -n mariadb exec mariadb-cluster-$p -c mariadb -- sh -
   | Spike when the statement ran   | The member waited for                                                                                                   |
   | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
   | I/O wait, about the query time | storage: the redo log's fsync on the member's own NVMe, in the thin pool it shares with every other volume of that node |
-  | CPU wait                       | CPU: the Galera pods have no requests, so they are `BestEffort`                                                         |
+  | CPU wait                       | CPU: other pods kept the node's cores busy; a member's request of 250m is its share then                                |
   | neither                        | something else; Galera's replication between the members is what is left                                                |
 
   For scale, on DRBD before the move to local volumes: in a quiet minute of 2026-12-21 the primary
