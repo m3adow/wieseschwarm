@@ -19,6 +19,7 @@ spec:
   resourcePolicy:
     containerPolicies:
       - containerName: nginx
+        controlledValues: RequestsOnly
         minAllowed:
           cpu: 10m
           memory: 16Mi
@@ -26,6 +27,7 @@ spec:
           cpu: 200m
           memory: 128Mi
       - containerName: metrics
+        controlledValues: RequestsOnly
         minAllowed:
           cpu: 5m
           memory: 16Mi

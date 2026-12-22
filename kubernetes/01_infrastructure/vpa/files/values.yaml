@@ -3,6 +3,10 @@
 # a future chart default change from scaling up in a homelab environment.
 recommender:
   replicaCount: 1
+  extraArgs:
+    # The default of 250 held small pods' requests far above their use. A VPA's own
+    # minAllowed is the floor instead: CLAUDE.md, "Requests only".
+    - --pod-recommendation-min-memory-mb=8
 updater:
   replicaCount: 1
 admissionController:

@@ -92,12 +92,12 @@ for.
 - **Why they exist:** until 2026-12-22 the pods had none and were `BestEffort`: the first to be
   killed when a node runs short of memory, the last in line for CPU, and invisible to the
   scheduler.
-- **Where the numbers come from:** in the week up to 2026-12-22, which held a large import and
-  the rebuild on local volumes, a member peaked at 1.6 GiB (the 1 GiB buffer pool plus
-  connections and Galera), MaxScale at 50 MiB, the agent at 20 MiB. The request sits above the
-  peak, so the kubelet does not pick a member first when it evicts. The limit leaves room for a
-  state transfer and for large write sets, which every member applies at the same time: a limit
-  that is too tight would kill all three together.
+- **Where the numbers come from:** from 2026-12-20 10:00, when Grafana started keeping the
+  series, to 2026-12-22, with the rebuild on local volumes in between, a member peaked at
+  1.6 GiB (the 1 GiB buffer pool plus connections and Galera), MaxScale at 50 MiB, the agent at
+  20 MiB. The request sits above the peak, so the kubelet does not pick a member first when it
+  evicts. The limit leaves room for a state transfer and for large write sets, which every
+  member applies at the same time: a limit that is too tight would kill all three together.
 - **No CPU limit**, as everywhere (`kubernetes/CLAUDE.md`, "Resource requests and limits"), and no
   VPA on these pods.
 - Check a week's peak against them with the right-sizing queries in `grafana-alloy/CLAUDE.md`.

@@ -105,7 +105,7 @@ ingressRoute:
     tls: {}
 deployment:
   replicas: 1
-# A week's peak was 78 MiB and 6m CPU (p95). Without a request the pod was BestEffort.
+# Peak 78 MiB and 6m CPU (p95), measured 2026-12-20 to 22. No request meant BestEffort.
 resources:
   requests:
     cpu: 50m
