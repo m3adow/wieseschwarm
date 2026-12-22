@@ -47,6 +47,7 @@ ports:
       tls:
         enabled: true
       middlewares:
+        - traefik-redirect-to-https@kubernetescrd
         - traefik-strip-client-forwarding@kubernetescrd
       aliasHeadersStrategy: delete
     # Only cloudflared reaches this port (NetworkPolicy), so its XFF is trusted.
@@ -54,6 +55,17 @@ ports:
       trustedIPs:
         - 10.244.0.0/16
 extraObjects:
+  - apiVersion: traefik.io/v1alpha1
+    kind: Middleware
+    metadata:
+      name: redirect-to-https
+      namespace: traefik
+    spec:
+      # Cloudflare passes the visitor's scheme in X-Forwarded-Proto. A zone without
+      # "Always Use HTTPS" would otherwise serve plain HTTP through the tunnel.
+      redirectScheme:
+        scheme: https
+        permanent: true
   - apiVersion: traefik.io/v1alpha1
     kind: Middleware
     metadata:
