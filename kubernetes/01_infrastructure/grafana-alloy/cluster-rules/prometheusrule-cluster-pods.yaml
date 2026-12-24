@@ -21,6 +21,21 @@ spec:
               Pod {{ $labels.namespace }}/{{ $labels.pod }}
               restarting > 1/min over 15m
 
+        - alert: PodOOMKilledRepeatedly
+          # changes() counts the restarts exactly; increase() would extrapolate.
+          expr: |
+            changes(kube_pod_container_status_restarts_total[6h]) >= 2
+            and on (namespace, pod, container)
+            kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1
+          for: 0m
+          labels:
+            severity: warning
+          annotations:
+            summary: >-
+              {{ $labels.namespace }}/{{ $labels.pod }} ({{ $labels.container }})
+              OOM-killed repeatedly: {{ $value }} restarts in 6h, the last one
+              for memory. Raise its memory limit.
+
     - name: pods.critical
       interval: 1m
       rules:
