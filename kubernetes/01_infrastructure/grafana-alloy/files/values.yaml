@@ -171,8 +171,22 @@ selfReporting:
 telemetryServices:
   kube-state-metrics:
     deploy: true
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 192Mi
   node-exporter:
     deploy: true
+
+alloy-operator:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 128Mi
+    limits:
+      memory: 384Mi
 
 collectors:
   alloy-metrics:

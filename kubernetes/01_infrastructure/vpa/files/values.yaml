@@ -1,15 +1,39 @@
 ---
-# Pin to 1 replica per component; chart default is 1 but explicit to prevent
-# a future chart default change from scaling up in a homelab environment.
+# One replica per component; the chart defaults to 2. Its PodDisruptionBudget wants
+# one pod available, which with a single replica would block every node drain.
 recommender:
-  replicaCount: 1
+  replicas: 1
+  podDisruptionBudget:
+    enabled: false
+  resources:
+    requests:
+      cpu: 10m
+      memory: 96Mi
+    limits:
+      memory: 256Mi
   extraArgs:
     # The default of 250 held small pods' requests far above their use. A VPA's own
     # minAllowed is the floor instead: CLAUDE.md, "Requests only".
     - --pod-recommendation-min-memory-mb=8
 updater:
-  replicaCount: 1
+  replicas: 1
+  podDisruptionBudget:
+    enabled: false
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
 admissionController:
-  replicaCount: 1
+  replicas: 1
+  podDisruptionBudget:
+    enabled: false
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
   extraArgs:
     - --feature-gates=InPlace=true
