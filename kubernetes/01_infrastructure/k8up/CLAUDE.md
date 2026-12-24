@@ -41,11 +41,13 @@ job pods of all namespaces, and the image holds only public software. The tag is
 digest updates of it, never a k8up change.
 
 - **Rollback:** revert the `backupImage` lines; the next jobs run upstream's image again.
-- **The end:** once a k8up release ships restic 0.20.0 or newer, delete the override, then the
-  image. Until then Renovate holds k8up chart updates for a hand-merge and says so in the PR
-  (`renovate.json`). Argo CD tracks the chart as `4.10.x` and deploys a patch release without any
-  PR, so a k8up patch can run a newer operator beside this job image; a job that fails on such a
-  mismatch raises `K8upBackupJobFailed`.
+- **The chart is pinned exactly** (`targetRevision: "4.10.1"`) while the override exists. k8up
+  ships operator minors as chart patches (chart 4.8.5 brought v2.13.0), and Argo CD deploys a new
+  patch of a `4.10.x` range without any PR, so a newer operator would run beside this job image.
+  Pinned, every chart release comes as a Renovate PR, which its rule holds for a hand-merge with a
+  note (`renovate.json`).
+- **The end:** once a k8up release ships restic 0.20.0 or newer, delete the override in that
+  chart's PR, then the image; the chart may go back to a range then.
 
 ## Adding backups to an application namespace
 

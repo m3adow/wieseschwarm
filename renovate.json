@@ -127,7 +127,7 @@
       "matchDepNames": ["k8up"],
       "automerge": false,
       "prBodyNotes": [
-        "Look up the new k8up's restic version (`go.mod` of its tag). From 0.20.0 on, delete `k8up.backupImage` from `kubernetes/01_infrastructure/k8up/files/values.yaml` in this PR, then the image in the applications submodule; otherwise keep the override. See \"Job image\" in `kubernetes/01_infrastructure/k8up/CLAUDE.md`."
+        "Look up the new k8up's restic version (`go.mod` of its tag). From 0.20.0 on, delete `k8up.backupImage` from `kubernetes/01_infrastructure/k8up/files/values.yaml` in this PR (the chart may go back to a range then), then the image in the applications submodule; otherwise keep the override and the exact chart pin. See \"Job image\" in `kubernetes/01_infrastructure/k8up/CLAUDE.md`."
       ]
     },
     {
