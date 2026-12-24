@@ -32,3 +32,5 @@ configMapGenerator:
 patches:
   - path: configmap-patch-argocd-accounts.yaml
   - path: configmap-patch-argocd-cmd-params-cm.yaml
+  - path: deployment-patch-argocd-resources.yaml
+  - path: statefulset-patch-argocd-application-controller.yaml

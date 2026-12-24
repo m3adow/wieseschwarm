@@ -6,3 +6,9 @@ secretsAsFiles:
 extraEnv:
   - name: SOPS_AGE_KEY_FILE
     value: /etc/sops/age/keys.txt
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi

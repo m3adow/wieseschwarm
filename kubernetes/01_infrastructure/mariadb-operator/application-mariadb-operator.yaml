@@ -10,12 +10,17 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   project: default
-  source:
-    repoURL: https://mariadb-operator.github.io/mariadb-operator
-    chart: mariadb-operator
-    targetRevision: "26.x"
-    helm:
-      releaseName: mariadb-operator
+  sources:
+    - repoURL: https://mariadb-operator.github.io/mariadb-operator
+      chart: mariadb-operator
+      targetRevision: "26.x"
+      helm:
+        releaseName: mariadb-operator
+        valueFiles:
+          - $values/kubernetes/01_infrastructure/mariadb-operator/files/values.yaml
+    - repoURL: git@github.com:m3adow/wieseschwarm.git
+      targetRevision: main
+      ref: values
   destination:
     server: https://kubernetes.default.svc
     namespace: mariadb-operator

@@ -25,3 +25,9 @@ serviceMonitor:
     - sourceLabels: [__name__]
       regex: "external_dns_(source|registry)_endpoints_total"
       action: keep
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi

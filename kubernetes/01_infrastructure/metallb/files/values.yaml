@@ -4,3 +4,10 @@ speaker:
   # node.kubernetes.io/exclude-from-external-load-balancers, which
   # MetalLB respects by default. Override so L2 announcement works.
   ignoreExcludeLB: true
+controller:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 96Mi
+    limits:
+      memory: 256Mi

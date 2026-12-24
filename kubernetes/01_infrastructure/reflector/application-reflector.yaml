@@ -10,12 +10,17 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
 spec:
   project: default
-  source:
-    repoURL: https://emberstack.github.io/helm-charts
-    chart: reflector
-    targetRevision: "10.x"
-    helm:
-      releaseName: reflector
+  sources:
+    - repoURL: https://emberstack.github.io/helm-charts
+      chart: reflector
+      targetRevision: "10.x"
+      helm:
+        releaseName: reflector
+        valueFiles:
+          - $values/kubernetes/01_infrastructure/reflector/files/values.yaml
+    - repoURL: git@github.com:m3adow/wieseschwarm.git
+      targetRevision: main
+      ref: values
   destination:
     server: https://kubernetes.default.svc
     namespace: reflector

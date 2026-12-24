@@ -379,6 +379,17 @@ but inspects only the _request_ — verified against v0.8.3, whose failure text 
 No `LimitRange` exists in any namespace, so nothing injects a default CPU limit behind your back.
 Adding one would silently defeat this convention.
 
+**Infra charts set both as well, in their values file** (since 2026-12-24): ArgoCD (two kustomize
+patches in `00_bootstrap/argocd/`), cert-manager, external-dns, the MariaDB operator, MetalLB's
+controller, the Alloy operator and kube-state-metrics, Reflector, Reloader, the SOPS operator and
+VPA. A chart's default is no request at all. Such a pod is `BestEffort`: the first to be killed
+when a node runs short of memory, and counted as zero by the scheduler. The sizes come from the
+peak since 2026-12-20: the request at or above it, the limit at three times it or more.
+
+Still without: Piraeus, the MetalLB speaker and `frr-k8s` DaemonSets, node-exporter and the Alloy
+collectors' main container. MetalLB's status cleaner is among them because its only key
+(`frr-k8s.frrk8s.resources`) also sets the `frr-k8s` DaemonSet's controller container.
+
 **VPA interaction:** every workload here carries a `VerticalPodAutoscaler` with
 `updateMode: "InPlace"`. VPA scales requests, and with no CPU limit present there is no
 limit-to-request ratio for it to preserve, leaving `resourcePolicy.containerPolicies[].maxAllowed.cpu`
