@@ -180,6 +180,7 @@ Every new infra namespace gets `kubernetes/01_infrastructure/network-policies/<n
 
 Also:
 
+- Add the new namespace to `evictableNamespaces.exclude` in `kubernetes/01_infrastructure/descheduler/files/values.yaml`, or the descheduler treats its pods like an app's and may evict them at night.
 - Infra namespaces stay egress-open. Add the new namespace to `egress_exempt` in `scripts/netpol-coverage.sh`, or the check flags it for missing `default-deny-egress`.
 - A LAN-only UI or dashboard IngressRoute references the `lan-clients-only` middleware (`middlewares: [{name: lan-clients-only, namespace: traefik}]`); see "LAN-only routes" in `kubernetes/CLAUDE.md`. Public routes don't.
 - Set `automountServiceAccountToken: false` on pods that never call the Kubernetes API. Most operators and controllers do call it; keep the chart default for those.
