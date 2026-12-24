@@ -104,7 +104,21 @@ ingressRoute:
       - name: traefik-dashboard-basicauth
     tls: {}
 deployment:
-  replicas: 1
+  # The tunnel uses both pods. LAN traffic reaches only the pod on the node that announces
+  # the address; the other is its standby (kubernetes/CLAUDE.md, "Public exposure").
+  replicas: 2
+# Required, not preferred: two pods on one node would be no redundancy.
+affinity:
+  podAntiAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      - labelSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik
+            app.kubernetes.io/instance: traefik-traefik
+        topologyKey: kubernetes.io/hostname
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
 # Peak 78 MiB and 6m CPU (p95), measured 2026-12-20 to 22. No request meant BestEffort.
 resources:
   requests:
