@@ -167,6 +167,8 @@ Every application plan includes a `VerticalPodAutoscaler` with `updateMode: "InP
 
 If the app runs a single replica, add `minReplicas: 1` to `updatePolicy` — the VPA updater's default `--min-replicas=2` blocks the `Recreate` fallback for single-replica Deployments otherwise (see `demo/verticalpodautoscaler-demo.yaml` and its note in `demo/CLAUDE.md`).
 
+Every container policy sets `controlledValues: RequestsOnly` and a `minAllowed`. The memory limit then stays what the Deployment says, and `minAllowed` is the container's floor: the recommender's own minimum is out of the way (`kubernetes/01_infrastructure/vpa/CLAUDE.md`, "Requests only, and the recommender's minimum"). Size the memory limit at three times the expected peak or more.
+
 ## Step 7: Write the plan document
 
 **REQUIRED SUB-SKILL:** Use superpowers:writing-plans to produce the actual plan document from the decisions above.

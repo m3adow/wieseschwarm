@@ -383,6 +383,12 @@ Adding one would silently defeat this convention.
 limit-to-request ratio for it to preserve, leaving `resourcePolicy.containerPolicies[].maxAllowed.cpu`
 as the single effective ceiling. Simpler, and the intended behaviour.
 
+For memory there is a limit, so every container policy also sets `controlledValues: RequestsOnly`:
+the limit stays what the manifest says. With the default the VPA keeps the limit-to-request ratio
+and rewrites the limit with each recommendation. A policy's `minAllowed` is the container's floor;
+the recommender's own minimum of 250 MiB per pod is lowered to 8 MiB. Both, with their reasons:
+`01_infrastructure/vpa/CLAUDE.md`, "Requests only, and the recommender's minimum".
+
 `02_applications/demo/deployment-demo.yaml` predates this convention and still sets CPU limits, as do
 some manifests in the applications submodule. They are not being retrofitted; new work follows the
 table above.
