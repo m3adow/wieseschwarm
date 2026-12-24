@@ -1,6 +1,10 @@
 ---
 k8up:
   timezone: "Europe/Berlin"
+  # k8up v2.16.1 with restic 0.20.0 for every job; see "Job image" in ../CLAUDE.md.
+  backupImage:
+    repository: ghcr.io/m3adow/k8up-restic
+    tag: "0.20.0-k8up2.16.1@sha256:2d36acf21e82f2d3794a6d4ee27334c5e5fb10eb34449fdb81733a8fd363d8d2"
   envVars:
     # No Pushgateway; the default 127.0.0.1 logs an error after every backup.
     - name: BACKUP_PROMURL

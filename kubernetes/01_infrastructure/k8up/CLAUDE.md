@@ -10,6 +10,43 @@ Backup operator using restic. Helm chart Application at wave 2. Namespace: `k8up
 
 **`argocd.argoproj.io/compare-options: ServerSideDiff=true` (annotation):** ArgoCD uses a bundled local Kubernetes schema for comparison diffs. Kubernetes 1.33 added `ReplicaSet.status.terminatingReplicas`, which ArgoCD's bundled schema does not yet declare. With SSA enabled, this causes every diff check to fail with "field not declared in schema". Setting `ServerSideDiff=true` delegates comparison to the cluster via a dry-run SSA request, so the cluster's own schema is used instead of ArgoCD's local copy. This applies to all ArgoCD versions shipping a schema older than K8s 1.33.
 
+## Job image
+
+`files/values.yaml` sets `k8up.backupImage` to `ghcr.io/m3adow/k8up-restic`, pinned by digest.
+The chart turns it into the operator's `BACKUP_IMAGE`, the image of every job k8up starts
+(backup, check, prune, restore, archive) in every namespace. The operator keeps upstream's image.
+
+The image is k8up v2.16.1 with restic 0.20.0 in place of the 0.19.1 it ships. restic 0.19.1
+retries a dead B2 upload URL without end (the `activeDeadlineSeconds` paragraph below); 0.20.0
+pins blazer v0.9.0, which caps the retries and fetches a new upload URL for each. On 2026-12-24 one
+application's nightly backup hung for 3 hours until its deadline, the fourth such hang since
+2026-11-09, and no k8up release shipped restic 0.20.0 yet.
+
+Why swapping the binary is safe (checked 2026-12-24):
+
+- k8up runs the binary in `RESTIC_BINARY` (`/usr/local/bin/restic`) and compiles no restic code:
+  restic appears only in a `//go:build tools` file.
+- k8up's own bump to restic 0.20.0 (k8up-io/k8up#1304) changed only `go.mod` and `go.sum`, and all
+  its e2e suites passed. Its restic-facing code differs from v2.16.1 only by a restore exit-code
+  fix.
+- The restic 0.20.0 changelog changes none of the commands k8up calls: `init`, `unlock`,
+  `snapshots --json`, `backup --json`, `forget --prune`, `check`, `restore`, `ls --json`, `dump`.
+- The monthly read-data check runs `restic/restic:0.20.0` against every repository, and 0.19.1
+  reads what 0.20.0 wrote, so a rollback leaves every repository usable.
+
+The applications submodule builds the image (`images/k8up-restic/`; its README has the build and
+the test). The package is public: k8up names one pull secret (`BACKUP_IMAGE_PULL_SECRET`) for the
+job pods of all namespaces, and the image holds only public software. The tag is
+`<restic version>-k8up<k8up version>`, so Renovate's `helm-values` manager offers restic and
+digest updates of it, never a k8up change.
+
+- **Rollback:** revert the `backupImage` lines; the next jobs run upstream's image again.
+- **The end:** once a k8up release ships restic 0.20.0 or newer, delete the override, then the
+  image. Until then Renovate holds k8up chart updates for a hand-merge and says so in the PR
+  (`renovate.json`). Argo CD tracks the chart as `4.10.x` and deploys a patch release without any
+  PR, so a k8up patch can run a newer operator beside this job image; a job that fails on such a
+  mismatch raises `K8upBackupJobFailed`.
+
 ## Adding backups to an application namespace
 
 Work happens inside the `wieseschwarm-applications` private submodule (`kubernetes/02_applications/apps/`).
@@ -135,7 +172,8 @@ files and the `Restore` still reported success (2026-12-19).
 deleted claim's volume (`piraeus/CLAUDE.md`), so a drill on it leaves its space behind.
 
 **`activeDeadlineSeconds: 1500` is required on `backup`, `prune` and `check`.** Without it a hung
-restic run never ends. restic 0.19.1, which k8up v2.16.1 ships, reaches B2 through blazer v0.7.2:
+restic run never ends. restic 0.19.1, which k8up v2.16.1 ships (the job pods now run 0.20.0, see
+"Job image"), reaches B2 through blazer v0.7.2:
 any connection error on an upload counts as retryable, and blazer retries the same upload URL
 after one second, without limit ([Backblaze/blazer#31](https://github.com/Backblaze/blazer/issues/31)).
 Lock refreshes still succeed, so restic never gives up, and nothing else in the chain has a
@@ -178,8 +216,8 @@ took 19 to 46 s), but it caps a full upload: 1 GiB needs about 6 Mbit/s upstream
 whose first backup or a prune moves more data needs a longer deadline and a wider gap between its
 jobs.
 
-Keep the deadline once a restic with blazer v0.9.0 or later ships (restic's master branch has it,
-no release as of 2026-11-09). It bounds any other hang as well.
+Keep the deadline now that the job pods run restic 0.20.0 with blazer v0.9.0 ("Job image"): it
+bounds any other hang as well.
 
 **Why not switch to the `s3` backend.** restic's docs recommend B2's S3-compatible API "due to
 issues with error handling in the current B2 library". Two things stand in the way here: the demo
