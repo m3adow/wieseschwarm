@@ -188,14 +188,15 @@ Secrets `AGENT_APP_PRIVATE_KEY` and `OPENROUTER_API_KEY` and the variable `AGENT
 
 `renovate.json` auto-bumps Helm chart versions in Application specs, container image tags, pre-commit hook revisions, and the pinned upstream manifests listed below. Minor, patch and digest updates (`packageRules` automerge entry) are auto-merged via GitHub's native auto-merge once required status checks pass — this includes Helm chart bumps, so a passing CI run does not guarantee wave-ordering or values compatibility was considered. Major updates still open as regular PRs requiring manual review and merge.
 
-Four dependencies are exempt from auto-merge at any update type:
+Five dependencies are exempt from auto-merge at any update type:
 
-| Dependency                                   | Why                                                                                                                                                                                                                  |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `siderolabs/talos`                           | Merging changes only the declared installer tag. Nodes keep running the old version until a rolling upgrade via the `talos-upgrader` agent.                                                                          |
-| `piraeusdatastore/piraeus-operator`          | Replicated storage. CI never exercises DRBD, so green checks are not evidence the bump is safe.                                                                                                                      |
-| `ghcr.io/veloxpack/charts/csi-driver-rclone` | Restarting the driver breaks the mount of every running consumer until those pods restart. Upgrade with the `csi-rclone-upgrade` skill.                                                                              |
-| `opencode-ai`                                | A release can change the config format; then the agents' permission rules would no longer apply. Check the new version against `.github/minion/opencode.json` as described under "m3adows LL-minion" before merging. |
+| Dependency                                   | Why                                                                                                                                                                                                                                             |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `siderolabs/talos`                           | Merging changes only the declared installer tag. Nodes keep running the old version until a rolling upgrade via the `talos-upgrader` agent.                                                                                                     |
+| `piraeusdatastore/piraeus-operator`          | Replicated storage. CI never exercises DRBD, so green checks are not evidence the bump is safe.                                                                                                                                                 |
+| `ghcr.io/veloxpack/charts/csi-driver-rclone` | Restarting the driver breaks the mount of every running consumer until those pods restart. Upgrade with the `csi-rclone-upgrade` skill.                                                                                                         |
+| `opencode-ai`                                | A release can change the config format; then the agents' permission rules would no longer apply. Check the new version against `.github/minion/opencode.json` as described under "m3adows LL-minion" before merging.                            |
+| `k8up` (Helm chart)                          | While `k8up.backupImage` overrides the job image, a new operator would run beside the old job image. Merge by hand and drop the override once k8up ships restic 0.20.0 or newer ("Job image" in `kubernetes/01_infrastructure/k8up/CLAUDE.md`). |
 
 Seven things need explicit configuration because Renovate would otherwise miss them:
 

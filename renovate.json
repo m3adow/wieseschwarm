@@ -122,6 +122,15 @@
       ]
     },
     {
+      "description": "k8up chart: while files/values.yaml overrides k8up.backupImage, a new operator must not run with the old job image, so merge by hand",
+      "matchDatasources": ["helm"],
+      "matchDepNames": ["k8up"],
+      "automerge": false,
+      "prBodyNotes": [
+        "Look up the new k8up's restic version (`go.mod` of its tag). From 0.20.0 on, delete `k8up.backupImage` from `kubernetes/01_infrastructure/k8up/files/values.yaml` in this PR, then the image in the applications submodule; otherwise keep the override. See \"Job image\" in `kubernetes/01_infrastructure/k8up/CLAUDE.md`."
+      ]
+    },
+    {
       "description": "Galera server image: own branch, so its majors never share the demo's renovate/mariadb-<major>.x PR",
       "matchFileNames": [
         "kubernetes/01_infrastructure/mariadb-operator/config/**"
