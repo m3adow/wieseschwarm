@@ -14,7 +14,8 @@ spec:
   sources:
     - repoURL: https://k8up-io.github.io/k8up
       chart: k8up
-      targetRevision: "4.10.x"
+      # Exact while files/values.yaml overrides the job image ("Job image" in CLAUDE.md).
+      targetRevision: "4.10.1"
       helm:
         releaseName: k8up
         valueFiles:
