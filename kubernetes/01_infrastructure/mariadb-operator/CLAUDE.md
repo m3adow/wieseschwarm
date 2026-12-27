@@ -207,13 +207,19 @@ keep them (`grafana-alloy/CLAUDE.md`, "Keep-lists").
 members instead and keeps only `mysql_up` and `mysql_global_status_slow_queries`. Two rules in
 `grafana-alloy/cluster-rules/prometheusrule-mariadb.yaml`:
 
-- `MariaDBSlowQueries`: a member counted slow queries in the last 30 minutes. It fires 2 minutes
-  after the first evaluation that sees them (`for`). It stays quiet for 35 minutes after a
-  `mariadb-nightly-*` Job started, and while one runs: the nightly dump's full-table `SELECT`s take
-  over a second each and land in the table every night. Read them with the rest. A one-off dump (a
-  `Backup` without schedule) fires it; whoever started it knows why. Only the nightly Job counts:
-  the hourly `mariadb-slow-log-count` Job runs in the same namespace and would mute the alert for
-  35 minutes whenever a scrape caught it.
+- `MariaDBSlowQueries`: a member counted 3 or more slow queries in the last 30 minutes. The rule
+  says `> 2.5` because `increase` extrapolates: 2 read as 2.07, 3 as 3.10. It fires 2 minutes
+  after the first evaluation that sees them (`for`). One or two in half an hour raise nothing
+  (user, 2026-12-27): so far those were single commits that waited for the member's NVMe
+  ("Volumes"), one to three a day. They stay in the table, and the weekly reminder below leads to
+  them. The price: a slow statement that runs only once or twice per half hour stays silent too.
+
+  It stays quiet for 35 minutes after a `mariadb-nightly-*` Job started, and while one runs: the
+  nightly dump's full-table `SELECT`s take over a second each and land in the table every night.
+  Read them with the rest. A one-off dump (a `Backup` without schedule) fires it while three of
+  its `SELECT`s take over a second, as they do now; whoever started it knows why. Only the nightly
+  Job counts: the hourly `mariadb-slow-log-count` Job runs in the same namespace and would mute
+  the alert for 35 minutes whenever a scrape caught it.
 
   **Why the start time, not only `kube_job_status_active`:** the dump runs about 23 s, and
   kube-state-metrics is scraped once a minute at a second fixed per pod. From 2026-12-24 on, that
@@ -250,11 +256,29 @@ volumes (`galera-mariadb-cluster-*`, 100Mi) are `piraeus-local`: one thin volume
 node, no DRBD (`piraeus/CLAUDE.md`, "StorageClass"). Galera keeps three copies of the database
 itself; DRBD added a second disk and the network to every commit. On node 2, 500 synced 4k
 writes took 2.2 to 2.6 ms each on `piraeus-local` and 5.9 ms on `piraeus-replicated-no-retain`
-(the same DRBD path as `piraeus-replicated`). The one-row commit stalls of 2026-12-21 were storage
-waits on the DRBD path (slow-query log above); whether they stopped is not known yet. The member's
-own NVMe and the thin pool it shares are still in the path; the next lever would be
-`innodb_flush_log_at_trx_commit=2`, at the cost of up to about 1 s of commits if all three members
-crash at once.
+(the same DRBD path as `piraeus-replicated`).
+
+**The commit stalls did not stop with the move.** Those of 2026-12-21 were storage waits on the
+DRBD path (slow-query log above). From 2026-12-25 to 2026-12-27 the primary still logged six
+writes of 1.0 to 1.7 s outside the dump, each one row or a `COMMIT`. The three of the last day
+came with an I/O wait of about the query time and no CPU wait. Checked on 2026-12-27:
+
+- **All three NVMe drives pause.** `/sys/block/nvme0n1/stat`, read every 0.1 s for 20 minutes on
+  each node, showed pauses on every one, in which reads, writes and flushes stood still together:
+  the longest took 0.93 s on node 2 (its drive was new on 2026-12-18), about 0.5 s on node 3 and
+  0.2 s on node 1. The drives are one model with one firmware, so no single drive is to blame.
+- **Not power saving:** an I/O after 2 to 10 s without any took 15 ms at most.
+- **Not the whole node:** etcd on the primary's node, on its SATA disk, had no WAL fsync over
+  0.5 s in the minutes of those three stalls.
+- **Another member's pause reaches the primary too:** in the second node 2's drive paused for
+  0.93 s, Galera's flow control held the primary for 0.77 s, while the primary's own container
+  waited for neither I/O nor CPU. Such a stall is the "neither" row of the table under "Slow
+  query log".
+
+Two ways out are left: `innodb_flush_log_at_trx_commit=2`, at the cost of up to about 1 s of
+commits if all three members crash at once, or drives with power-loss protection (untested here).
+Neither is taken (user, 2026-12-27); `MariaDBSlowQueries` needs three slow queries in half an hour
+instead.
 
 MaxScale's volumes (`storage-mariadb-cluster-maxscale-*`) name no class and stay replicated: its
 pods may move between nodes. Today they carry `Delete` (created before the default turned
