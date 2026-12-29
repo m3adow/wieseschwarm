@@ -14,10 +14,13 @@ only adds what Talos does not: a metrics Service + ServiceMonitor. Alerts live i
 - **The image version is pinned by the Talos release** (`KubeNetworkPoliciesVersion` in Talos's
   `constants.go`). Check it before a Talos upgrade:
   `talosctl get manifests 05-flannel -o yaml | grep kube-network-policies:`.
-- **Talos exposes no flags.** `--v=2` (one log line per evaluated packet) and no memory limit are
-  fixed. Unfiltered, the engine was ≈ 90 % of the cluster's pod-log bytes in Loki (1.42 of
-  1.58 GB/day, 2026-10-25), so Alloy drops all of its lines except denials, errors and panics
-  before shipping. See "Debugging a suspected drop".
+- **The flags are fixed at `--v=2`, with no memory limit.** Talos 1.15 can override them with
+  `kubeNetworkPoliciesArgs` in the `KubeFlannelCNIConfig` document, which the v1.13 config
+  contract cannot express (see `talos/CLAUDE.md`). Up to v1.1.2, `--v=2` logged every evaluated
+  packet: ≈ 90 % of the cluster's pod-log bytes in Loki (1.42 of 1.58 GB/day, 2026-10-25). Since
+  v1.1.3 that trace needs `--v=4`, and `--v=2` logs state changes plus one line per denied packet
+  (`--log-verdicts=deny`). Alloy still drops everything except denials, errors and panics. See
+  "Debugging a suspected drop".
 - **The container declares no ports.** That is why metrics go through a selector-only headless
   Service: a PodMonitor needs a declared container port and would find nothing.
 
@@ -34,8 +37,12 @@ only adds what Talos does not: a metrics Service + ServiceMonitor. Alerts live i
   set documented in `kubernetes/01_infrastructure/network-policies/CLAUDE.md`.
 - **hostNetwork pods are external.** Only `ipBlock` matches them as sources, and policies do not
   protect them as destinations.
-- **No NRI** (Talos mounts no socket). A brand-new pod's first packets can miss peer-selector
-  matches. TCP retries hide it.
+- **Local pod IPs come from the container runtime via NRI**, since v1.1.3 and Talos 1.15, which
+  mounts `/var/run/nri`. Up to v1.1.2 the agent trusted the apiserver, where a finished pod keeps
+  its IP: a new pod that reused it was judged as the finished one (upstream #414). That denied
+  the nightly MariaDB dump's egress on 16 and 29 December 2026, because a finished backup pod
+  from a default-deny-egress namespace still listed the IP. Pods on other nodes are still
+  resolved through the apiserver.
 - **There is no audit mode.** Roll out policies per namespace with `scripts/netpol-probe.sh`.
 
 ## Debugging a suspected drop
@@ -46,15 +53,18 @@ scripts/netpol-denials.sh [SINCE_TIME]   # denials per node, source and destinat
 
 Metric `kube_network_policies_packet_count{verdict}` counts verdicts per node.
 
+Each denied packet logs one line with the flow and both pods:
+
+```text
+"Packet verdict" id=15 verdict="deny" family="IPv4" protocol="TCP" src="10.244.0.167:42543" dst="10.244.0.164:3306" srcPod="netpol-probe/probe" dstPod="mariadb/mariadb-cluster-1" direction="ingress" evaluator="StandardNetworkPolicy"
+```
+
+In Loki: `{namespace="kube-system", container="kube-network-policies"} |= "verdict=\"deny\""`.
+
 **Loki only has part of the log.** The `extraLogProcessingStages` filter in
-`grafana-alloy/files/values.yaml` keeps only lines matching `denied`, klog
+`grafana-alloy/files/values.yaml` keeps only lines matching `denied` or `verdict="deny"`, klog
 warnings/errors/fatals and the first line of a `panic`. Stack traces are filtered out; after a
-crash, read them with `kubectl logs --previous` before the container restarts again. A `"Packet denied by ingress policy" id=N` line in Loki shows
-_that_ a node drops traffic, not _which_ flow: source and destination are on the earlier
-`"Evaluating packet"` line, which is filtered out. Get them from the pod logs with
-`scripts/netpol-denials.sh`, which pairs each denial with the last Ingress evaluation of the same
-id. At `--v=2` a pod's log only reaches back 0.5–5.5 h, so do this while
-`KubeNetworkPoliciesDropping` is pending or firing (it fires after 30 min).
+crash, read them with `kubectl logs --previous` before the container restarts again.
 
 ## Emergency: a policy is breaking production
 

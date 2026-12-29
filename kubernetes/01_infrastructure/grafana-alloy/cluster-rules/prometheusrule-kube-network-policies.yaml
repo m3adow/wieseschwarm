@@ -36,4 +36,4 @@ spec:
             description: >-
               {{ $value | printf "%.2f" }} packets/s have been denied for 30 minutes. A
               legitimate flow is probably missing an allow rule. Check the agent logs for
-              "denied" lines (kube-network-policies/CLAUDE.md).
+              verdict="deny" lines (kube-network-policies/CLAUDE.md).

@@ -151,11 +151,12 @@ clusterEvents:
 podLogsViaKubernetesApi:
   enabled: true
   collector: alloy-singleton
-  # knp logs every packet (Talos fixes --v=2); keep only denials, errors, panics.
+  # knp: keep only denials, errors, panics. v1.1.3 logs a denial as verdict="deny";
+  # the "." stands for the quote, which would need a third level of escaping.
   # Rendered via tpl: must not contain "{{".
   extraLogProcessingStages: |
     stage.match {
-      selector = "{namespace=\"kube-system\", container=\"kube-network-policies\"} !~ \"(?i)denied|^[EWF][0-9]{4} |panic\""
+      selector = "{namespace=\"kube-system\", container=\"kube-network-policies\"} !~ \"(?i)denied|verdict=.deny|^[EWF][0-9]{4} |panic\""
       action   = "drop"
     }
 
