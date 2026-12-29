@@ -46,12 +46,14 @@ talosctl gen config \
 
 ## Step 3 — Show simplified diff
 
-Filter out base64 certificate/key blobs (they come from `secrets.yaml` and don't carry config meaning):
+Filter out every line that ends in a base64 blob, and the join tokens. They come from `secrets.yaml`, carry no config meaning, and must not land in a transcript: the diff's context lines include `crt:` and `key:` lines, CA private keys among them. Don't anchor the pattern at the line start, or `key: <blob>` slips through. Don't drop the `$` either, or the installer `image:` line vanishes too, because its schematic hash also looks like base64.
 
 ```bash
 diff -u /tmp/controlplane-before.yaml talos/secret/controlplane.yaml \
-  | grep -Ev '^\s+[A-Za-z0-9+/]{40,}=*\s*$'
+  | grep -Ev '[A-Za-z0-9+/]{40,}=*\s*$|token: '
 ```
+
+Filter the `apply-config --dry-run` output the same way.
 
 Present this diff to the user. If the diff is empty, say so explicitly — it means no patch values changed.
 
