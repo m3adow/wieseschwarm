@@ -1,10 +1,13 @@
 ---
 # wieseschwarm-2 installs to its Crucial SATA SSD: firmware could not boot Talos from its
 # former Samsung NVMe (hangs at the Talos splash). The NVMe backs pool1 via storage-nodes.
-machine:
-  install:
-    diskSelector:
-      model: CT500MX500SSD1*
-      type: ssd
-  nodeLabels:
-    node-role.kubernetes.io/storage: "true"
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+provisioning:
+  diskSelector:
+    match: disk.model.startsWith("CT500MX500SSD1") && disk.transport == "sata" && !disk.rotational
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  node-role.kubernetes.io/storage: "true"

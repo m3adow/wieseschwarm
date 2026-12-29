@@ -1,11 +1,14 @@
 ---
 # This patch is for nodes wieseschwarm-1 and wieseschwarm-3.
 # Both have a 2 TB NVMe, that are used as Kubernetes storage. Therefore, install Talos
-# on their Kingston SSDs. As they are different models, only match for "KINGSTON" wildcard.
-machine:
-  install:
-    diskSelector:
-      model: KINGSTON*
-      type: ssd
-  nodeLabels:
-    node-role.kubernetes.io/storage: "true"
+# on their Kingston SSDs. As they are different models, only match the "KINGSTON" prefix.
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+provisioning:
+  diskSelector:
+    match: disk.model.startsWith("KINGSTON") && disk.transport == "sata" && !disk.rotational
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  node-role.kubernetes.io/storage: "true"

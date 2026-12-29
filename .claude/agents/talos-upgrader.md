@@ -44,7 +44,7 @@ You NEVER skip phases. You NEVER proceed to the next phase without completing th
 
 ### Machine Configuration Review
 
-- Check if any `machine.install.image` fields in existing machine configs reference version-pinned installer images that will need updating.
+- Check if the installer image (`installer.image` in `UnattendedInstallConfig`, `talos/piraeus-patch.yaml`) references version-pinned installer images that will need updating.
 - Identify if node configs are managed via `talosctl apply-config`, Talhelper, or another IaC tool — note this for the upgrade command approach.
 
 ### Pre-flight Health Checks
@@ -128,7 +128,8 @@ Do NOT proceed until explicit confirmation is received. If the user asks questio
 
 ### After All Nodes
 
-- Regenerate `talos/secret/controlplane.yaml` with a `talosctl` client of the running minor, or pin `--talos-version` and `--kubernetes-version`. A newer client changes the default Kubernetes version. Dry-run `apply-config` per node, then apply with `--mode=no-reboot` so each node's `machine.install.image` declares the version it runs.
+- Regenerate `talos/secret/controlplane.yaml` with the pinned `--talos-version` and the running `--kubernetes-version` (the `talos-regen-apply` skill). A newer client changes the default Kubernetes version. Dry-run `apply-config` per node, then apply with `--mode=no-reboot` so each node's declared installer image (`installer.image` in `UnattendedInstallConfig`) matches the version it runs.
+- After a **minor** upgrade, bump `--talos-version` to the new minor as a separate step, after reviewing the generated diff: follow "Key constraints" in `talos/CLAUDE.md` (semantic comparison, newly enabled defaults, `--dry-run`). Never derive the contract from the running version automatically: the first regeneration after an upgrade would then silently switch contracts. Ask the user before applying a contract bump.
 
 ---
 
