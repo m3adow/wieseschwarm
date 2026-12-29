@@ -101,7 +101,7 @@ Do NOT proceed until explicit confirmation is received. If the user asks questio
 - Upgrade worker nodes after all control plane nodes are healthy.
 - On this cluster, upgrade the node with the fewest diskful DRBD replicas first as the canary, then the other nodes one at a time.
 - For each node:
-  1. `talosctl upgrade` drains the node itself with a 5-minute timeout. If the node runs many PDB-protected pods (Galera members, MaxScale), drain it first with `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --timeout=20m`. The Galera member it hosted then stays `Pending` until the node is back, so gate on the other two members being 2/2, not on the `MariaDB` CR being Ready.
+  1. `talosctl upgrade` drains the node itself with a 5-minute timeout. If the node runs many PDB-protected pods (Galera members, MaxScale), drain it first with `kubectl drain <node> --ignore-daemonsets --delete-emptydir-data --timeout=20m`. The Galera member it hosted then stays `Pending` until the node is back, so gate on the other two members being 2/2, not on the `MariaDB` CR being Ready. Before draining any node other than wieseschwarm-3, cordon wieseschwarm-3: its system disk is too small for a second node's images (see "Upgrading Talos on this hardware" in `talos/CLAUDE.md`).
   2. Run: `talosctl upgrade --nodes <node-ip> --image <installer-image> --wait --debug`
   3. Monitor the upgrade: `talosctl dmesg --follow --nodes <node-ip>` until reboot completes
   4. Verify the node is back: `talosctl version --nodes <node-ip>`
