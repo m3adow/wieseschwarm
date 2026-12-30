@@ -106,7 +106,7 @@ v1.15 contract. KubePrism's `readinessCheck` probes `/readyz` without credential
 Observable as `defaultRuntimeSeccompProfileEnabled: true` in the `KubeletConfig` document of the
 generated `secret/controlplane.yaml`, but `secret/` is gitignored, so that file is not a shareable
 reference. See
-[Talos default hardening and CIS compliance](https://docs.siderolabs.com/talos/v1.13/security/talos-default-hardening-and-cis-compliance)
+[Talos default hardening and CIS compliance](https://docs.siderolabs.com/talos/v1.15/security/talos-default-hardening-and-cis-compliance)
 for the authoritative list, and check it again on a Talos major upgrade in case a default changes.
 
 What this means for manifests is documented in `kubernetes/CLAUDE.md` under "Non-root workloads".
