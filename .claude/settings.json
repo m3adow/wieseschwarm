@@ -1,8 +1,7 @@
 {
   "permissions": {
     "allow": [
-      "Bash(cp talos/secret/controlplane.yaml /tmp/controlplane-before.yaml && echo \"Backup done\")",
-      "Bash(cp talos/secret/controlplane.yaml /tmp/controlplane-before.yaml)",
+      "Bash(cp -p talos/secret/controlplane.yaml talos/secret/controlplane-before.yaml)",
       "Bash(git --version)",
       "Bash(git diff *)",
       "Bash(git ls-tree *)",
