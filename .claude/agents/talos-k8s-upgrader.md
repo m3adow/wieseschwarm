@@ -27,7 +27,7 @@ Follow this exact sequence for every upgrade request:
 1. **Determine current state:**
 
    - Run `talosctl version` and `kubectl version` to confirm current Talos and Kubernetes versions.
-   - Run `talosctl get machineconfig` or inspect cluster nodes to understand the cluster topology (control plane count, worker count).
+   - Run `kubectl get nodes -o wide` and `talosctl -n <one control plane IP> get members` to understand the cluster topology (control plane count, worker count). Never print a machine config (`talosctl get machineconfig`, or any file under `talos/secret/`): it holds the cluster's private keys.
    - Identify the target Kubernetes version (confirm with the user if not specified).
 
 2. **Check upgrade path validity:**
@@ -77,12 +77,15 @@ Follow this exact sequence for every upgrade request:
    1. [Ordered list of actions that MUST be completed before upgrading]
 
    ### Upgrade Command (Dry Run)
-   `talosctl upgrade-k8s --to X.Y+1.Z --dry-run`
+   `talosctl -n <one control plane IP> upgrade-k8s --to X.Y+1.Z --dry-run --with-docs=false --with-examples=false`
    ```
 
 ### Phase 2: Dry Run
 
-1. Execute the dry run: `talosctl upgrade-k8s --to <target-version> --dry-run`
+1. Execute the dry run: `talosctl -n <one control plane IP> upgrade-k8s --to <target-version> --dry-run --with-docs=false --with-examples=false`
+
+   `upgrade-k8s` takes exactly one node with `-n`. Without `--with-docs=false --with-examples=false` it writes documentation comments into every live machine config. See the bootstrap manifest bullet under "Key constraints" in `talos/CLAUDE.md`.
+
 2. Parse and present the dry-run output clearly, highlighting:
    - Which components will be updated
    - Any warnings or errors surfaced by Talos itself
@@ -118,7 +121,7 @@ Do NOT proceed until the user responds with explicit confirmation.
 
 Only after receiving explicit user confirmation:
 
-1. Execute: `talosctl upgrade-k8s --to <target-version>`
+1. Execute: `talosctl -n <one control plane IP> upgrade-k8s --to <target-version> --with-docs=false --with-examples=false`
 2. Monitor the upgrade progress, reporting on each step as it completes.
 3. After completion, verify:
    - `kubectl version` shows the expected new version
