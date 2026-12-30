@@ -13,8 +13,10 @@ This skill regenerates `talos/secret/controlplane.yaml` from all patches and app
 
 ## Step 1 — Back up current config
 
+The backup holds the CA keys, so it stays in the gitignored `talos/secret/`: a copy in `/tmp` is readable by every local user until the next reboot.
+
 ```bash
-cp talos/secret/controlplane.yaml /tmp/controlplane-before.yaml
+cp -p talos/secret/controlplane.yaml talos/secret/controlplane-before.yaml
 ```
 
 ## Step 2 — Regenerate controlplane.yaml
@@ -55,7 +57,7 @@ Filter out the key material and the tokens. They come from `secrets.yaml`, carry
 ```bash
 filt() { sed -E '/-----BEGIN/,/-----END|^@@ /{/^@@ /!d}' \
   | grep -Eiv '[A-Za-z0-9+/_-]{40,}=*\s*$|^[-+ ]?\s*[A-Za-z0-9+/]{4,}={0,2}\s*$|token: |secret: '; }
-diff -u /tmp/controlplane-before.yaml talos/secret/controlplane.yaml | filt
+diff -u talos/secret/controlplane-before.yaml talos/secret/controlplane.yaml | filt
 ```
 
 Filter the `apply-config --dry-run` output the same way.
