@@ -83,6 +83,8 @@ behaviour can also change it. Re-check with `talosctl netstat -k -t` on a webhoo
 1. `mkdir <ns>`. Add a `kustomization.yaml` with `namespace: <ns>`,
    `components: [../components/baseline]`, and any `networkpolicy-allow-*.yaml`. Add `<ns>` to
    `egress_exempt` in `scripts/netpol-coverage.sh`, or the check flags it for missing egress.
+   A namespace without pods (`tofu-state`) stays out of `egress_exempt`: the check lists only
+   namespaces with pods, so it flags the first pod that appears there.
 2. Add a `DENY` line per listener to `scripts/netpol-expectations.txt`. Run
    `scripts/netpol-probe.sh` and confirm the lines are red **before** applying.
 3. `kubectl apply -k <ns>`. The first policy that lands isolates the pods, so traffic the others

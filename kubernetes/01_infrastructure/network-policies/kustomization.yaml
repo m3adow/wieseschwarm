@@ -18,5 +18,6 @@ resources:
   - reflector
   - reloader
   - sops-secrets-operator
+  - tofu-state
   - traefik
   - vpa

@@ -1,0 +1,13 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: tofu-state
+
+# No pods live here, only OpenTofu's state Secret and lock Lease. Kept out of
+# egress_exempt on purpose: netpol-coverage.sh then flags any pod that appears.
+resources:
+  - namespace-tofu-state.yaml
+
+components:
+  - ../components/baseline

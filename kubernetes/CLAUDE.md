@@ -146,8 +146,14 @@ Every Helm Application reads its values from `files/values.yaml` next to its `ap
 | kube-network-policies (metrics only; engine is Talos-managed) | `kube-system`           |
 | Descheduler                                                   | `kube-system`           |
 | rclone CSI driver                                             | `csi-rclone`            |
+| OpenTofu state (Cloudflare zones)                             | `tofu-state`            |
 
-All Applications use `CreateNamespace=true`; ArgoCD creates namespaces on-demand.
+All Applications use `CreateNamespace=true`; ArgoCD creates namespaces on-demand. `tofu-state` is
+the exception: no Application deploys into it, so `01_infrastructure/network-policies/tofu-state/`
+carries its Namespace manifest. The namespace holds the state Secret and lock Lease of the OpenTofu
+code in the applications submodule (`cloudflare/`), which a workstation writes with the admin
+kubeconfig. The manifest sets `Prune=false,Delete=false`, because deleting the namespace deletes
+the state.
 
 ## Storage
 
