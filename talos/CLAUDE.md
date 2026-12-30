@@ -70,12 +70,14 @@ talosctl gen config \
 ## Dev cluster
 
 ```bash
-make dev-cluster-create   # Docker-based Talos dev cluster (uses talos/dev/controlplane-patch.yaml + piraeus-patch.yaml)
+make dev-cluster-create   # Docker-based Talos dev cluster (uses talos/dev/*-patch.yaml + piraeus-patch.yaml)
 make dev-cluster-destroy
 make dev-cluster-new      # destroy + create in one step
 ```
 
 Set env vars printed after creation: `export TALOSCONFIG=/tmp/talosconfig.dev KUBECONFIG=/tmp/kubeconfig.dev`
+
+Talos v1.15 in Docker needs a host kernel of 6.13 or newer: its runtime passes the `/etc` overlay layer by file descriptor, which older kernels reject before the node reads its config. On 6.8 (Ubuntu 22.04 HWE) both nodes die at startup, so `dev-cluster-create` checks the kernel first.
 
 ## Architecture decisions
 
