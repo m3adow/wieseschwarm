@@ -139,6 +139,28 @@ current status before upgrading Kubernetes.
 
 **Since Talos 1.15, a change to the etcd config (`EtcdMemberConfig`) restarts etcd by itself.** Talos restarts etcd when its image, extra arguments or listen subnets change, but does not coordinate the restarts across nodes. Apply such a change to one node at a time, and wait until `talosctl -n <ip> etcd status` shows the member healthy before the next. Up to 1.14, etcd kept its old flags until a reboot; on 2026-11-27 that meant drain, reboot and uncordon, node by node. Check each node with `curl http://<ip>:2381/metrics`.
 
+## Rotating the etcd CA
+
+If the etcd CA key leaks, replace the CA from the repo in three phases. In each phase, regenerate `controlplane.yaml` as in "Generating control plane configs", apply it with `--mode=no-reboot` one node at a time, and start a phase only when the previous one is complete on all three nodes.
+
+1. **Accept the new CA.** From the repo root, create a new bundle with `talosctl gen secrets -o talos/secret/secrets-new.yaml`; without `-o` it writes `secrets.yaml` into the current directory. Its `certs.etcd.crt` is the new CA certificate, base64-encoded: decode it to PEM, and never touch `key`. Add this document to `talos/secret/wieseschwarm-all-patch.yaml`; `gen config` never writes `acceptedCAs` itself:
+
+   ```yaml
+   ---
+   apiVersion: v1alpha1
+   kind: EtcdCAConfig
+   acceptedCAs:
+     - |
+       <the new CA certificate, PEM>
+   ```
+
+   A change of the accepted set restarts etcd and the kube-apiserver on the node within about a minute of the apply, and Talos does not coordinate that across nodes. Take the etcd leader last. Before the next node, wait until `talosctl -n <ip> etcd status` shows the member healthy and the node's kube-apiserver pod is Ready.
+
+2. **Issue with the new CA.** Decode the old `certs.etcd.crt` to PEM first, then replace `certs.etcd` in `talos/secret/secrets.yaml` with the one from `secrets-new.yaml`, and let the patch accept the old certificate instead of the new one. Nothing restarts: etcd serves certificates signed by the new CA within seconds of the apply. Delete `secrets-new.yaml` afterwards; it is another copy of the new key.
+3. **Drop the old CA.** First check on every node that the certificates etcd serves on ports 2379 and 2380 pass `openssl verify -CAfile <new CA certificate>`: a member that still presents an old-signed certificate would be cut off. Talos gives every etcd CA the subject `O=etcd`, so compare by signature, not by issuer name. Then remove the `EtcdCAConfig` document again and apply, the leader last, with the same wait as in phase 1: etcd and the kube-apiserver restart once more on each node.
+
+Do not use `talosctl rotate-ca`: it prints CA keys, even in its default dry-run mode, and `talos/secret/secrets.yaml` would not learn the new CA. After a rotation, every older copy of `secrets.yaml`, backups included, still generates a config with the old CA, and applying such a config cuts that member off from the others: replace those copies.
+
 ## Upgrading Talos on this hardware
 
 Use the `talos-upgrader` agent, one node at a time. The rollouts to v1.14.4 (October 2026), v1.14.7 (November 2026) and v1.15.0 (December 2026) established these rules:
