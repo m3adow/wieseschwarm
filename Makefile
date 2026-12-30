@@ -65,6 +65,7 @@ dev-cluster-create:
 		--state $(TALOSCONFIG_STATE_DIR) \
 		--config-patch-controlplanes @talos/dev/controlplane-patch.yaml \
 		--config-patch @talos/piraeus-patch.yaml \
+		--config-patch @talos/dev/all-patch.yaml \
 	&& NODE_IP=$$(talosctl cluster show --state $(TALOSCONFIG_STATE_DIR) 2>/dev/null | awk '/controlplane/{print $$3; exit}') \
 	&& printf "Dev cluster up.\nNode IP: $$NODE_IP\nUse: $(TALOSCTL_DEV) --nodes=$$NODE_IP <command>\nOr export: TALOSCONFIG=$(TALOSCONFIG_DEV) KUBECONFIG=$(KUBECONFIG_DEV)\n"
 
