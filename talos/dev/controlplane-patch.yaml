@@ -1,10 +1,20 @@
 ---
 # debug: true
-cluster:
-  allowSchedulingOnControlPlanes: true
 machine:
   features:
     rbac: true
-  nodeLabels:
-    node.kubernetes.io/exclude-from-external-load-balancers:
-      $patch: delete
+---
+# Schedulable control plane, without node.kubernetes.io/exclude-from-external-load-balancers.
+# A path delete cannot address a key with dots in it, so this drops both maps and the next
+# document re-adds the control-plane label.
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  $patch: delete
+taints:
+  $patch: delete
+---
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+labels:
+  node-role.kubernetes.io/control-plane: ""

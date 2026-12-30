@@ -55,7 +55,14 @@ dev-talosctl:
 	@echo "$(TALOSCTL_DEV)"
 
 .PHONY: dev-cluster-create
+# Talos v1.15 passes its /etc overlay layer by file descriptor, which the host kernel accepts
+# since 6.13; older kernels kill both nodes at startup and the create hangs until timeout.
 dev-cluster-create:
+	@k=$$(uname -r | cut -d- -f1); \
+	if [ "$$(printf '%s\n' 6.13 "$$k" | sort -V | head -1)" != 6.13 ]; then \
+		echo "Talos v1.15 in Docker needs host kernel >= 6.13 (found $$k)."; \
+		exit 1; \
+	fi
 	@if ! lsmod | grep -q br_netfilter; then \
 		echo "br_netfilter module has to be loaded..."; \
 		sudo modprobe br_netfilter; \
@@ -65,6 +72,7 @@ dev-cluster-create:
 		--state $(TALOSCONFIG_STATE_DIR) \
 		--config-patch-controlplanes @talos/dev/controlplane-patch.yaml \
 		--config-patch @talos/piraeus-patch.yaml \
+		--config-patch @talos/dev/all-patch.yaml \
 	&& NODE_IP=$$(talosctl cluster show --state $(TALOSCONFIG_STATE_DIR) 2>/dev/null | awk '/controlplane/{print $$3; exit}') \
 	&& printf "Dev cluster up.\nNode IP: $$NODE_IP\nUse: $(TALOSCTL_DEV) --nodes=$$NODE_IP <command>\nOr export: TALOSCONFIG=$(TALOSCONFIG_DEV) KUBECONFIG=$(KUBECONFIG_DEV)\n"
 

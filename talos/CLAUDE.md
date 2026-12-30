@@ -28,9 +28,9 @@ See `talos/CLAUDE.local.md` for the environment variable values.
 `machineconfig patch` appends list fields on every run, causing duplicate kernel modules and extensions.
 
 Pin both versions. `gen config` takes its defaults from the `talosctl` binary, not from the cluster:
-without `--talos-version` a v1.14 client emits the multi-doc layout, and without
-`--kubernetes-version` it writes its own default Kubernetes release into every control-plane image.
-See "Key constraints" for why `v1.13` is temporary.
+without `--talos-version` a newer client switches to its own config contract and its new defaults,
+and without `--kubernetes-version` it writes its own default Kubernetes release into every
+control-plane image. See "Key constraints" for when to bump the contract.
 
 ```bash
 K8S_VERSION=$(kubectl version -o json | jq -r .serverVersion.gitVersion | sed 's/^v//')
@@ -40,7 +40,7 @@ talosctl gen config \
   --with-secrets secrets.yaml \
   $CLUSTER_NAME https://$CLUSTER_ENDPOINT:6443 \
   --force \
-  --talos-version v1.13 --kubernetes-version "$K8S_VERSION" \
+  --talos-version v1.15 --kubernetes-version "$K8S_VERSION" \
   --config-patch @../wieseschwarm-all-patch.yaml \
   --config-patch @wieseschwarm-all-patch.yaml \
   --config-patch @../piraeus-patch.yaml
@@ -60,7 +60,7 @@ talosctl gen config \
   --with-secrets secrets.yaml \
   $CLUSTER_NAME https://$CLUSTER_ENDPOINT:6443 \
   --force -o controlplane.yaml \
-  --talos-version v1.13 --kubernetes-version "$K8S_VERSION" \
+  --talos-version v1.15 --kubernetes-version "$K8S_VERSION" \
   --config-patch @../wieseschwarm-all-patch.yaml \
   --config-patch @wieseschwarm-all-patch.yaml \
   --config-patch @../piraeus-patch.yaml \
@@ -70,12 +70,14 @@ talosctl gen config \
 ## Dev cluster
 
 ```bash
-make dev-cluster-create   # Docker-based Talos dev cluster (uses talos/dev/controlplane-patch.yaml + piraeus-patch.yaml)
+make dev-cluster-create   # Docker-based Talos dev cluster (uses talos/dev/*-patch.yaml + piraeus-patch.yaml)
 make dev-cluster-destroy
 make dev-cluster-new      # destroy + create in one step
 ```
 
 Set env vars printed after creation: `export TALOSCONFIG=/tmp/talosconfig.dev KUBECONFIG=/tmp/kubeconfig.dev`
+
+Talos v1.15 in Docker needs a host kernel of 6.13 or newer: its runtime passes the `/etc` overlay layer by file descriptor, which older kernels reject before the node reads its config. On 6.8 (Ubuntu 22.04 HWE) both nodes die at startup, so `dev-cluster-create` checks the kernel first.
 
 ## Architecture decisions
 
@@ -84,7 +86,7 @@ Set env vars printed after creation: `export TALOSCONFIG=/tmp/talosconfig.dev KU
 - **kube-vip service mode only** for app-facing `LoadBalancer` services (e.g. Traefik VIP).
 - **Piraeus Datastore** (DRBD + LVM_THIN) for replicated storage. `piraeus-patch.yaml` sets the Talos Image Factory installer with the `siderolabs/drbd` extension and loads `drbd`, `drbd_transport_tcp`, and `dm-thin-pool` kernel modules.
 - **Traefik + Gateway API** for ingress, not `ingress-nginx`.
-- **NetworkPolicy engine is Talos-managed.** `kubeNetworkPoliciesEnabled: true` makes Talos render a `kube-network-policies` container into the `kube-flannel` DaemonSet. Talos only applies that (and its version bumps) on `talosctl upgrade-k8s`, never on an OS upgrade or config apply. Metrics, alerts and behaviour: `kubernetes/01_infrastructure/kube-network-policies/CLAUDE.md`.
+- **NetworkPolicy engine is Talos-managed.** `kubeNetworkPoliciesEnabled: true` in the `KubeFlannelCNIConfig` document makes Talos render a `kube-network-policies` container into the `kube-flannel` DaemonSet. Talos only applies that (and its version bumps) on `talosctl upgrade-k8s`, never on an OS upgrade or config apply. Metrics, alerts and behaviour: `kubernetes/01_infrastructure/kube-network-policies/CLAUDE.md`.
 
 ## Security defaults inherited from Talos
 
@@ -98,11 +100,15 @@ survive `talosctl gen config` regeneration but are also invisible to `grep` over
 | Pod Security Admission                | `baseline` enforced, `restricted` audited and warned                                     |
 | Secrets encrypted at rest             | via `secretboxEncryptionSecret` generated at cluster creation                            |
 | Audit logging                         | enabled at `Metadata` level                                                              |
+| Anonymous API access                  | only `/livez`, `/readyz` and `/healthz` (`KubeAuthenticationConfig`, since 2026-12-30)   |
 
-Observable at `machine.kubelet.defaultRuntimeSeccompProfileEnabled: true` in the generated
-`secret/controlplane.yaml` and `secret/worker.yaml` — but note `secret/` is gitignored, so those
-files are not a shareable reference. See
-[Talos default hardening and CIS compliance](https://docs.siderolabs.com/talos/v1.13/security/talos-default-hardening-and-cis-compliance)
+The anonymous health paths replace `--anonymous-auth=false`, which the cluster ran until the
+v1.15 contract. KubePrism's `readinessCheck` probes `/readyz` without credentials, so it needs them.
+
+Observable as `defaultRuntimeSeccompProfileEnabled: true` in the `KubeletConfig` document of the
+generated `secret/controlplane.yaml`, but `secret/` is gitignored, so that file is not a shareable
+reference. See
+[Talos default hardening and CIS compliance](https://docs.siderolabs.com/talos/v1.15/security/talos-default-hardening-and-cis-compliance)
 for the authoritative list, and check it again on a Talos major upgrade in case a default changes.
 
 What this means for manifests is documented in `kubernetes/CLAUDE.md` under "Non-root workloads".
@@ -110,9 +116,9 @@ What this means for manifests is documented in `kubernetes/CLAUDE.md` under "Non
 ## Kubernetes feature gates
 
 Feature gates are configured in `talos/wieseschwarm-all-patch.yaml` under
-`machine.kubelet.extraArgs.feature-gates` (kubelet feature gates) and under
-`cluster.apiServer.extraArgs.feature-gates` / `cluster.scheduler.extraArgs.feature-gates`
-(control-plane feature gates). All values must be comma-separated on a single line.
+`extraArgs.feature-gates` of the `KubeletConfig` document (kubelet feature gates) and of the
+`KubeAPIServerConfig` / `KubeSchedulerConfig` documents (control-plane feature gates). All values
+must be comma-separated on a single line.
 
 | Gate                        | Component                     | Status (K8s 1.33) | Purpose                                                                                              |
 | --------------------------- | ----------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------- |
@@ -123,15 +129,15 @@ Feature gates are configured in `talos/wieseschwarm-all-patch.yaml` under
 When a gate graduates to GA it becomes always-on and can be removed from this list. Verify
 current status before upgrading Kubernetes.
 
-**`UserNamespacesSupport` requires a matching sysctl, or the feature gate is silently non-functional.** Talos defaults `user.max_user_namespaces` to `0`; with the gate enabled but this unset, any pod setting `spec.hostUsers: false` fails pod sandbox creation with `failed to start noop process for unshare: fork/exec /proc/self/exe: no space left on device` — a Linux kernel `ENOSPC` quirk for hitting a `max_*_namespaces` ceiling, not an actual disk-space problem. `wieseschwarm-all-patch.yaml` sets `machine.sysctls.user.max_user_namespaces: "11255"` (Talos's own recommended value) alongside the gate. This bug can stay latent indefinitely — it only surfaces the first time a pod actually sets `hostUsers: false`.
+**`UserNamespacesSupport` requires a matching sysctl, or the feature gate is silently non-functional.** Talos defaults `user.max_user_namespaces` to `0`; with the gate enabled but this unset, any pod setting `spec.hostUsers: false` fails pod sandbox creation with `failed to start noop process for unshare: fork/exec /proc/self/exe: no space left on device` — a Linux kernel `ENOSPC` quirk for hitting a `max_*_namespaces` ceiling, not an actual disk-space problem. `wieseschwarm-all-patch.yaml` sets `user.max_user_namespaces: "11255"` in its `SysctlConfig` document (Talos's own recommended value) alongside the gate. This bug can stay latent indefinitely — it only surfaces the first time a pod actually sets `hostUsers: false`.
 
 ## etcd metrics
 
-`wieseschwarm-all-patch.yaml` sets `cluster.etcd.extraArgs.listen-metrics-urls: http://0.0.0.0:2381`, the method Talos documents for exposing etcd's metrics. Alloy scrapes it through node discovery (see "etcd scrape" in `kubernetes/01_infrastructure/grafana-alloy/CLAUDE.md`), and `EtcdHighFsyncDurations` (`grafana-alloy/cluster-rules/prometheusrule-etcd.yaml`) warns when a member's WAL `fsync` stays slow. Added 2026-11-27, after drains pushed `fsync` on the slow system SSDs of nodes 1 and 3 to 9 s (see "Upgrading Talos on this hardware").
+`wieseschwarm-all-patch.yaml` sets `listen-metrics-urls: http://0.0.0.0:2381` in the `extraArgs` of its `EtcdMemberConfig` document, the method Talos documents for exposing etcd's metrics. Alloy scrapes it through node discovery (see "etcd scrape" in `kubernetes/01_infrastructure/grafana-alloy/CLAUDE.md`), and `EtcdHighFsyncDurations` (`grafana-alloy/cluster-rules/prometheusrule-etcd.yaml`) warns when a member's WAL `fsync` stays slow. Added 2026-11-27, after drains pushed `fsync` on the slow system SSDs of nodes 1 and 3 to 9 s (see "Upgrading Talos on this hardware").
 
 **Port 2381 is open to the LAN on purpose.** It serves only `/metrics` and `/health`, over plain HTTP without authentication, on every node interface. Anyone on `192.168.10.0/24`, or on a network routed to it, can read etcd's metrics (request rates, database size, leader state), but no keys or values: etcd's data stays behind client certificates on port 2379. Closing 2381 would need the Talos ingress firewall, which this cluster does not use. Accepted on 2026-11-27.
 
-**Since Talos 1.15, a change to `cluster.etcd` restarts etcd by itself.** Talos restarts etcd when its image, extra arguments or listen subnets change, but does not coordinate the restarts across nodes. Apply such a change to one node at a time, and wait until `talosctl -n <ip> etcd status` shows the member healthy before the next. Up to 1.14, etcd kept its old flags until a reboot; on 2026-11-27 that meant drain, reboot and uncordon, node by node. Check each node with `curl http://<ip>:2381/metrics`.
+**Since Talos 1.15, a change to the etcd config (`EtcdMemberConfig`) restarts etcd by itself.** Talos restarts etcd when its image, extra arguments or listen subnets change, but does not coordinate the restarts across nodes. Apply such a change to one node at a time, and wait until `talosctl -n <ip> etcd status` shows the member healthy before the next. Up to 1.14, etcd kept its old flags until a reboot; on 2026-11-27 that meant drain, reboot and uncordon, node by node. Check each node with `curl http://<ip>:2381/metrics`.
 
 ## Upgrading Talos on this hardware
 
@@ -155,19 +161,23 @@ Use the `talos-upgrader` agent, one node at a time. The rollouts to v1.14.4 (Oct
 - **Drained pods do not move back.** After the canary, the other two nodes carry its workloads on top of their own, which adds I/O on their system SSDs. Taking the busiest node next moves the load onto the freshly upgraded canary.
 - **Cordon wieseschwarm-3 before draining another node.** Its 28 GB system SSD cannot hold the images of a second node's pods. On 2026-12-29 the drain of node 2 sent pods to node 3, their image pulls filled its disk to 88 %, and DiskPressure kept five apps down for about 10 minutes until node 2 was uncordoned. Uncordon node 3 together with the drained node. The remaining node then carries everything: node 2 took 29 pods at 42 % memory.
 - **`gen config` takes its defaults from the client, not the cluster.** Any client whose default Kubernetes release differs from the running one changes the control-plane images: the v1.14.2 client writes 1.37.1. Applying such a config upgrades Kubernetes node by node, outside `upgrade-k8s`. Always pass `--talos-version` and the running `--kubernetes-version`, as the examples above do.
-- **After the rollout, apply the regenerated config with `--mode=no-reboot`.** Upgrades change what runs, not the declared `machine.install.image`.
+- **After the rollout, apply the regenerated config with `--mode=no-reboot`.** Upgrades change what runs, not the declared installer image (`installer.image` in `UnattendedInstallConfig`).
 
 ## Key constraints
 
-- **`--talos-version` is the config contract, and `v1.13` is temporary.** The live config was generated under the 1.13 contract, as a single v1alpha1 document. Talos 1.14 deprecated those fields (`.cluster.network`, `.machine.kubelet` and more) in favour of typed documents, so the contract has to move before a release removes them. Migration: #263. After a Talos minor upgrade, bump it deliberately:
+- **`--talos-version` is the config contract, pinned at `v1.15`.** Since 2026-12-30 (#263) the config consists of typed documents (`KubeletConfig`, `KubeNodeConfig`, `EtcdMemberConfig`, `UnattendedInstallConfig` and more); the v1alpha1 document keeps only what has no typed replacement. After a Talos minor upgrade, bump the contract deliberately:
   1. Generate with the new contract.
   2. Compare the result semantically with the live config.
-  3. Review the newly enabled defaults.
+  3. Review the newly enabled defaults: `pkg/machinery/config/contract.go` in the Talos source lists each one with the contract that enables it.
   4. Apply with `--dry-run` first.
 
   Never derive it from the running Talos version: the first regeneration after an upgrade would then silently switch contracts.
 
-- `wieseschwarm-all-patch.yaml` intentionally sets an impossible install disk (`/dev/doesnotexist`) so Talos refuses to install without an explicit device-specific patch — this prevents accidental disk selection on the wrong node.
+- **Patches must use the typed documents.** The 1.15 contract rejects a legacy v1alpha1 field when its typed document exists (`talosctl validate` reports `... is already set in v1alpha1 config`). Two patch quirks: a path delete cannot address a key with dots in it (`taints.node-role.kubernetes.io/control-plane` fails), so delete the whole map; and `$patch: replace` is not supported, Talos merges it as a literal key.
+- **New defaults reviewed on 2026-12-30.** Accepted: anonymous health paths with KubePrism's `readinessCheck`, weekly filesystem trim (in 1 GiB chunks, because etcd shares the slow system SSDs), SMART monitoring. Workload isolation stays off until it is tested with DRBD, CSI mounts and rclone FUSE on the dev cluster. The contract's `VolumeConfig EPHEMERAL` `mount.secure: true` would mount `/var` with `nosuid,nodev`, which it never had; it is pinned to `false` until setuid binaries in images and hostPath volumes from `/var` are tested on the dev cluster too.
+- **KubePrism's `readinessCheck` and the anonymous health paths switch in a fixed order.** A node with `readinessCheck: true` counts an apiserver that answers `/readyz` with 401 as down (`readiness.go`, Talos v1.15.0). Turning the health paths on: every apiserver first, the check last. Turning them off: the check first. The rollout of 2026-12-30 held the check off with a temporary `KubePrismConfig` patch during its first pass.
+- **The next `upgrade-k8s` rolls kube-proxy once.** The v1.15 contract moves kube-proxy's flags into a `KubeProxyConfiguration`. The first apply on 2026-12-30 created the ConfigMap `kube-proxy-config-<hash>`, but Talos does not update the existing DaemonSet: it keeps its flags until `upgrade-k8s` switches it to `--config` with the same values.
+- `wieseschwarm-all-patch.yaml` intentionally sets an install disk selector that matches nothing (`disk.model == "I DO NOT EXIST"`), so a node without its device-specific patch never picks an install disk on its own. Installed nodes ignore the selector: Talos reports them installed before it evaluates the selector.
 - All nodes install the OS to a SATA SSD and keep their NVMe for Kubernetes storage: nodes 1 and 3 to Kingston SSDs, node 2 to its Crucial SSD. All three NVMes are 2 TB Lexar NM620 since 2026-12-18. Node 2 used to install to its former Samsung NVMe, but its firmware could not boot Talos from it: the boot hangs at the Talos splash. A kexec reboot hides this, because it never goes through the firmware.
 - All nodes are on the same L2 VLAN (`192.168.10.0/24`), which is required for both the Talos built-in VIP and Piraeus DRBD replication.
 - Piraeus schematic: `e048aaf4...`. The installer tag in `piraeus-patch.yaml` is tracked by a Renovate custom manager against `siderolabs/talos` releases, so version bumps arrive as PRs — but merging one only changes the declared tag. The rolling node upgrade is still manual, via the `talos-upgrader` agent. Change the schematic itself by hand when adding or removing system extensions.

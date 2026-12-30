@@ -1,47 +1,81 @@
 ---
+# Generated with `--talos-version v1.15`: every field below lives in its typed document.
+# The v1alpha1 document only keeps what has no typed replacement.
 machine:
-  # Use a disk and disk selector that's never correct to prevent accidental installation on the wrong disk. The actual disk selector is defined in the patches for each node.
-  install:
-    disk: /dev/doesnotexist
-    diskSelector:
-      model: I DO NOT EXIST
-      type: doesnotexist
   features:
     rbac: true
-  # Talos defaults user.max_user_namespaces to 0, which silently makes UserNamespacesSupport
-  # (below) non-functional: any pod setting hostUsers: false fails pod sandbox creation with
-  # "failed to start noop process for unshare: fork/exec /proc/self/exe: no space left on
-  # device" -- a Linux kernel ENOSPC quirk for hitting a max_*_namespaces ceiling, unrelated to
-  # actual disk space. 11255 is the value Talos's own docs recommend.
-  # https://docs.siderolabs.com/kubernetes-guides/security/usernamespace
-  sysctls:
-    user.max_user_namespaces: "11255"
-  kubelet:
-    extraArgs:
-      feature-gates: InPlacePodVerticalScaling=true,RecursiveReadOnlyMounts=true,UserNamespacesSupport=true
-    # nodeIP.validSubnets: configured in talos/secret/wieseschwarm-all-patch.yaml
-    # nodeIP:
-    #   validSubnets:
-    #     - <cluster-subnet/CIDR>
-  # network:
-  #   searchDomains:
-  #     - <search-domain>
-cluster:
-  allowSchedulingOnControlPlanes: true
-  network:
-    cni:
-      name: flannel
-      flannel:
-        kubeNetworkPoliciesEnabled: true
-  apiServer:
-    extraArgs:
-      feature-gates: InPlacePodVerticalScaling=true
-  scheduler:
-    extraArgs:
-      feature-gates: InPlacePodVerticalScaling=true
-  etcd:
-    # Plain-HTTP metrics on every interface, open to the LAN on purpose; see talos/CLAUDE.md.
-    extraArgs:
-      listen-metrics-urls: http://0.0.0.0:2381
-    # advertisedSubnets: # listenSubnets defaults to advertisedSubnets if not set explicitly
-    #   - <cluster-subnet/CIDR>
+---
+# A disk that never matches, so Talos refuses to install without an explicit device-specific
+# patch. This prevents accidental installation on the wrong disk.
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+provisioning:
+  diskSelector:
+    match: disk.model == "I DO NOT EXIST"
+---
+# Talos defaults user.max_user_namespaces to 0, which silently makes UserNamespacesSupport
+# (below) non-functional: any pod setting hostUsers: false fails pod sandbox creation with
+# "failed to start noop process for unshare: fork/exec /proc/self/exe: no space left on
+# device" -- a Linux kernel ENOSPC quirk for hitting a max_*_namespaces ceiling, unrelated to
+# actual disk space. 11255 is the value Talos's own docs recommend.
+# https://docs.siderolabs.com/kubernetes-guides/security/usernamespace
+apiVersion: v1alpha1
+kind: SysctlConfig
+params:
+  user.max_user_namespaces: "11255"
+---
+apiVersion: v1alpha1
+kind: KubeletConfig
+extraArgs:
+  feature-gates: InPlacePodVerticalScaling=true,RecursiveReadOnlyMounts=true,UserNamespacesSupport=true
+---
+# All nodes are schedulable control plane nodes. Deletes the whole map: the only generated
+# taint is node-role.kubernetes.io/control-plane, and a path delete cannot address a key with
+# dots in it. nodeIP.validSubnets: configured in talos/secret/wieseschwarm-all-patch.yaml
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+taints:
+  $patch: delete
+---
+# The cluster's NetworkPolicy engine; see talos/CLAUDE.md.
+apiVersion: v1alpha1
+kind: KubeFlannelCNIConfig
+kubeNetworkPoliciesEnabled: true
+---
+apiVersion: v1alpha1
+kind: KubeAPIServerConfig
+extraArgs:
+  feature-gates: InPlacePodVerticalScaling=true
+---
+apiVersion: v1alpha1
+kind: KubeSchedulerConfig
+extraArgs:
+  feature-gates: InPlacePodVerticalScaling=true
+---
+# Plain-HTTP metrics on every interface, open to the LAN on purpose; see talos/CLAUDE.md.
+# advertisedSubnets: configured in talos/secret/wieseschwarm-all-patch.yaml
+apiVersion: v1alpha1
+kind: EtcdMemberConfig
+extraArgs:
+  listen-metrics-urls: http://0.0.0.0:2381
+---
+# Workload isolation moves containerd, the kubelet and all pods into a sandbox namespace.
+# Off until it is tested with DRBD, CSI mount propagation and rclone FUSE on the dev cluster.
+apiVersion: v1alpha1
+kind: SecurityProfileConfig
+workloadIsolation: false
+---
+# The v1.15 contract mounts /var with nosuid,nodev; until 2026-12-30 it had neither. Kept so
+# until setuid binaries in container images and hostPath volumes from /var are tested on the
+# dev cluster, together with workload isolation.
+apiVersion: v1alpha1
+kind: VolumeConfig
+name: EPHEMERAL
+mount:
+  secure: false
+---
+# etcd shares the slow SATA system SSDs; trimming in chunks avoids long discard bursts.
+apiVersion: v1alpha1
+kind: FilesystemTrimConfig
+chunkSize: 1GiB
+chunkDelay: 250ms

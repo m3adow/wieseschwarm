@@ -1,0 +1,9 @@
+---
+# The docker provider sets no install disk, so the UnattendedInstallConfig from piraeus-patch.yaml
+# arrives without a selector, which validation rejects. Container mode never installs, so a
+# selector that matches nothing is enough.
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+provisioning:
+  diskSelector:
+    match: disk.model == "I DO NOT EXIST"
