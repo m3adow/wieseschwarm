@@ -48,12 +48,12 @@ talosctl gen config \
 
 Filter out the key material and the tokens. They come from `secrets.yaml`, carry no config meaning, and must not land in a transcript: the diff includes CA private keys.
 
-- The typed documents (`KubeAPIServerCAConfig`, `EtcdCAConfig`, `KubeServiceAccountConfig` and others) hold keys as multi-line PEM blocks. The `sed` drops each block from `-----BEGIN` to `-----END`. Without it, the short last line of each block passes the length filter.
+- The typed documents (`KubeAPIServerCAConfig`, `EtcdCAConfig`, `KubeServiceAccountConfig` and others) hold keys as multi-line PEM blocks. The `sed` drops each block from `-----BEGIN` to `-----END`, or to the next hunk header when the block ends outside the hunk: a plain `BEGIN`-to-`END` range would then delete every hunk up to the next `END`. Without the `sed`, the short last line of each block passes the length filter.
 - The second pattern catches a PEM body line whose `BEGIN` marker sits outside the diff hunk: a line of nothing but base64 characters is never YAML.
 - The v1alpha1 document holds single-line base64 values (`machine.ca`), and `clusterSecret` is base64url, hence `_-` in the class. Don't anchor that pattern at the line start, or `key: <blob>` slips through. Don't drop the `$` either, or the installer `image:` line vanishes too, because its schematic hash also looks like base64.
 
 ```bash
-filt() { sed '/-----BEGIN/,/-----END/d' \
+filt() { sed -E '/-----BEGIN/,/-----END|^@@ /{/^@@ /!d}' \
   | grep -Eiv '[A-Za-z0-9+/_-]{40,}=*\s*$|^[-+ ]?\s*[A-Za-z0-9+/]{4,}={0,2}\s*$|token: |secret: '; }
 diff -u /tmp/controlplane-before.yaml talos/secret/controlplane.yaml | filt
 ```
