@@ -431,6 +431,15 @@ runtime (for stock nginx: `/var/cache/nginx` for the compile-time temp paths
 and `/run` for the pid file). `02_applications/demo/deployment-demo.yaml` is
 the reference example.
 
+**A pod that mounts host paths needs a uid of its own.** Talos runs etcd as uid 60, the
+kube-apiserver as 65534, the controller manager as 65535 and the scheduler as 65536
+(`pkg/machinery/constants/constants.go`, v1.15.0), and each reads its keys and config from the
+host as that uid. 65534 is also the "nobody" default of many charts and images. A pod with one
+of these uids and a host path above those files (`/`, `/system`, `/var/lib`) can read them
+without being root. Give such a pod an unused uid, as the node exporter has
+(`01_infrastructure/grafana-alloy/CLAUDE.md`, "Node exporter uid"). Without a host path the
+shared number is harmless: the pod never sees the files.
+
 The kube-linter pre-push hook enforces this via the `run-as-non-root` and
 `no-read-only-root-fs` checks. kube-linter's `unsafe-sysctls` check
 blanket-flags all `net.*` sysctls, including this one — Kubernetes-safe
