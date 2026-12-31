@@ -59,21 +59,6 @@ kind: EtcdMemberConfig
 extraArgs:
   listen-metrics-urls: http://0.0.0.0:2381
 ---
-# Workload isolation moves containerd, the kubelet and all pods into a sandbox namespace.
-# Off until it is tested with DRBD, CSI mount propagation and rclone FUSE on the dev cluster.
-apiVersion: v1alpha1
-kind: SecurityProfileConfig
-workloadIsolation: false
----
-# The v1.15 contract mounts /var with nosuid,nodev; until 2026-12-30 it had neither. Kept so
-# until setuid binaries in container images and hostPath volumes from /var are tested on the
-# dev cluster, together with workload isolation.
-apiVersion: v1alpha1
-kind: VolumeConfig
-name: EPHEMERAL
-mount:
-  secure: false
----
 # etcd shares the slow SATA system SSDs; trimming in chunks avoids long discard bursts.
 apiVersion: v1alpha1
 kind: FilesystemTrimConfig
