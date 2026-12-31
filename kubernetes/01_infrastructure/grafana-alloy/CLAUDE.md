@@ -410,6 +410,24 @@ Counting everything put the alert about 1,100 above billing on 2026-11-23. The b
 itself, `grafanacloud_org_metrics_billable_series` in the `grafanacloud-usage` data source, is
 out of the Mimir ruler's reach. Adaptive Metrics rules live only in Grafana Cloud, not in git.
 
+## Node exporter uid
+
+The node exporter runs as uid and gid 64173 (`telemetryServices.node-exporter.securityContext` in
+`files/values.yaml`), not as the chart's default 65534, which it used until 2026-12-31. It mounts
+the host's `/` read-only, and Talos runs the kube-apiserver as 65534: the apiserver's keys and
+config under `/system/secrets` and `/system/config` belong to that uid, so a process with the
+same uid and the host's `/` can read them. Talos uses no uid near 64173, and no other pod runs
+under it: a test pod under 64173 could open no file under `/system/secrets` or `/system/config`.
+The metrics do not depend on the uid: the test pod reported the same filesystems and the same
+collector results as the DaemonSet.
+
+Helm ignores a values key it does not know, so check the uid after a chart update:
+
+```bash
+kubectl -n monitoring get ds grafana-alloy-node-exporter \
+  -o jsonpath='{.spec.template.spec.securityContext.runAsUser}'
+```
+
 ## etcd scrape
 
 etcd is a Talos host service, not a pod. Talos serves its metrics on port 2381 of every node (see

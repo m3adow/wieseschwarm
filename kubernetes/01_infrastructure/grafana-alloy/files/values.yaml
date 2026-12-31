@@ -180,6 +180,12 @@ telemetryServices:
         memory: 192Mi
   node-exporter:
     deploy: true
+    # Not the chart's 65534: Talos runs the kube-apiserver under that uid, and this pod mounts
+    # the host's / read-only. See "Node exporter uid" in this directory's CLAUDE.md.
+    securityContext:
+      runAsUser: 64173
+      runAsGroup: 64173
+      fsGroup: 64173
 
 alloy-operator:
   resources:
