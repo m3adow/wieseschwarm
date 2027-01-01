@@ -14,6 +14,12 @@ on:
       agent_ref:
         type: string
         default: main
+      grafana_prom_url:
+        type: string
+        default: ""
+      grafana_prom_user:
+        type: string
+        default: ""
       big:
         type: boolean
         default: false
@@ -22,6 +28,8 @@ on:
         required: true
       openrouter_api_key:
         required: true
+      grafana_read_token:
+        required: false
 
 permissions: {}
 
@@ -78,6 +86,14 @@ jobs:
             "$RUNNER_TEMP/pr.json" > repo/agent-out/pr.md
           echo "eligible=true" >> "$GITHUB_OUTPUT"
           echo "head_sha=$sha" >> "$GITHUB_OUTPUT"
+      # The only step that holds the Grafana token. It writes a file and prints nothing.
+      - name: Cluster status
+        if: inputs.grafana_prom_url != ''
+        env:
+          GRAFANA_PROM_URL: ${{ inputs.grafana_prom_url }}
+          GRAFANA_PROM_USER: ${{ inputs.grafana_prom_user }}
+          GRAFANA_READ_TOKEN: ${{ secrets.grafana_read_token }}
+        run: agent/.github/minion/scripts/cluster-status.sh repo/agent-out/cluster.md
       - name: Install opencode
         run: |
           npm install --global "opencode-ai@$OPENCODE_VERSION"

@@ -14,11 +14,19 @@ on:
       agent_ref:
         type: string
         default: main
+      grafana_prom_url:
+        type: string
+        default: ""
+      grafana_prom_user:
+        type: string
+        default: ""
     secrets:
       app_private_key:
         required: true
       openrouter_api_key:
         required: true
+      grafana_read_token:
+        required: false
 
 permissions: {}
 
@@ -100,6 +108,14 @@ jobs:
           "$SCRIPTS/fetch-thread.sh" "$RUNNER_TEMP/thread"
           COMMENT=$instruction "$SCRIPTS/build-task.sh" "$RUNNER_TEMP/thread" > agent-out/task.md
           rm -rf "$RUNNER_TEMP/thread"
+      # The only step that holds the Grafana token. It writes a file and prints nothing.
+      - name: Cluster status
+        if: inputs.grafana_prom_url != ''
+        env:
+          GRAFANA_PROM_URL: ${{ inputs.grafana_prom_url }}
+          GRAFANA_PROM_USER: ${{ inputs.grafana_prom_user }}
+          GRAFANA_READ_TOKEN: ${{ secrets.grafana_read_token }}
+        run: '"$SCRIPTS/cluster-status.sh" repo/agent-out/cluster.md'
       - name: Review the whole pull request
         if: steps.prepare.outputs.review_only == 'true'
         working-directory: repo
