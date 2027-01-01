@@ -1,6 +1,6 @@
 # k8up
 
-Backup operator using restic. Helm chart Application at wave 2. Namespace: `k8up`.
+Backup operator using restic. Helm chart Application at wave -2. Namespace: `k8up`.
 
 ## Application sync configuration
 
