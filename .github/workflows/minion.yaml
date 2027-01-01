@@ -40,9 +40,12 @@ jobs:
     with:
       issue_number: ${{ github.event.issue.number }}
       app_client_id: ${{ vars.AGENT_APP_CLIENT_ID }}
+      grafana_prom_url: ${{ vars.GRAFANA_PROM_URL }}
+      grafana_prom_user: ${{ vars.GRAFANA_PROM_USER }}
     secrets:
       app_private_key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
       openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
+      grafana_read_token: ${{ secrets.GRAFANA_READ_TOKEN }}
 
   assess:
     if: >-
@@ -63,6 +66,9 @@ jobs:
       pr_number: ${{ github.event.pull_request.number || github.event.issue.number || fromJSON(inputs.pr) }}
       big: ${{ github.event_name == 'issue_comment' }}
       app_client_id: ${{ vars.AGENT_APP_CLIENT_ID }}
+      grafana_prom_url: ${{ vars.GRAFANA_PROM_URL }}
+      grafana_prom_user: ${{ vars.GRAFANA_PROM_USER }}
     secrets:
       app_private_key: ${{ secrets.AGENT_APP_PRIVATE_KEY }}
       openrouter_api_key: ${{ secrets.OPENROUTER_API_KEY }}
+      grafana_read_token: ${{ secrets.GRAFANA_READ_TOKEN }}
