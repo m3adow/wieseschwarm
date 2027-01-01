@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Helm chart Application at wave 2. Namespace: `metrics-server`.
+Helm chart Application at wave -2. Namespace: `metrics-server`.
 
 metrics-server provides the Kubernetes metrics API (`metrics.k8s.io`), which powers
 `kubectl top` and supplies the CPU/memory usage data that the VPA recommender consumes.

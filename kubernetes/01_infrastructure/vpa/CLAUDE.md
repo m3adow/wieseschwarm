@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Helm chart Application at wave 1. Namespace: `vpa`. Wave 1 is required because VPA installs the `VerticalPodAutoscaler` CRD; wave-2 config apps may create VPA objects and would fail if the CRD is not yet registered.
+Helm chart Application at wave -3. Namespace: `vpa`. Wave -3 is required because VPA installs the `VerticalPodAutoscaler` CRD; wave -2 config apps may create VPA objects and would fail if the CRD is not yet registered.
 
 VPA (Vertical Pod Autoscaler) automatically recommends — and optionally adjusts — CPU and
 memory requests for running workloads based on observed usage. It consists of three controllers:

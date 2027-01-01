@@ -7,14 +7,14 @@ Operator namespace: `mariadb-operator`.
 
 | Application               | Wave | Chart                   | Purpose                                          |
 | ------------------------- | ---- | ----------------------- | ------------------------------------------------ |
-| `mariadb-operator-crds`   | 0    | `mariadb-operator-crds` | CRDs only — must land before the operator starts |
-| `mariadb-operator`        | 1    | `mariadb-operator`      | Controller, webhook, cert-controller             |
-| `mariadb-operator-config` | 2    | (git path)              | MariaDB CR, Backup CR, SopsSecrets               |
+| `mariadb-operator-crds`   | -4   | `mariadb-operator-crds` | CRDs only — must land before the operator starts |
+| `mariadb-operator`        | -3   | `mariadb-operator`      | Controller, webhook, cert-controller             |
+| `mariadb-operator-config` | -2   | (git path)              | MariaDB CR, Backup CR, SopsSecrets               |
 
 **Why the separate CRD chart?** Starting with v25.x, mariadb-operator ships CRDs in a standalone
 `mariadb-operator-crds` chart. The operator chart itself contains no CRDs. If only the operator
 chart is installed, the controller crashes on startup because `k8s.mariadb.com/v1alpha1` does not
-exist in the API server yet. Wave 0 ensures CRDs are registered before the wave-1 operator pod
+exist in the API server yet. Wave -4 ensures CRDs are registered before the wave -3 operator pod
 starts.
 
 ## Upgrades
