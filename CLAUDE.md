@@ -148,7 +148,7 @@ Two agents in `.claude/agents/`:
 
 ## m3adows LL-minion
 
-A GitHub App bot (`m3adows-ll-minion[bot]`) that implements issues and assesses pull requests. The logic lives in this repository as two reusable workflows, `.github/workflows/minion-assess.yaml` and `.github/workflows/minion-issue.yaml`, plus `.github/minion/` (prompts, scripts, `opencode.json`). Each target repository calls them from its own `.github/workflows/minion.yaml`. The bot has no cluster access.
+A GitHub App bot (`m3adows-ll-minion[bot]`) that implements issues and assesses pull requests. The logic lives in this repository as two reusable workflows, `.github/workflows/minion-assess.yaml` and `.github/workflows/minion-issue.yaml`, plus `.github/minion/` (prompts, scripts, `opencode.json`). Each target repository calls them from its own `.github/workflows/minion.yaml`. The bot has no cluster access; it can be given a status read from Grafana Cloud ("Cluster status" below).
 
 | Trigger                                                      | Result                                                                               |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
@@ -167,6 +167,30 @@ The OpenRouter account is set to "ZDR only". A host qualifies for a model only i
 Each workflow has two jobs. The first runs the model with a read-only token and without the App key. The second holds the App token, publishes the result and never runs model-driven code. The model's output therefore reaches only a `feature/issue-*` branch of the target repository, and every `pull_request` workflow there runs that code, so those workflows must hold read permissions only and no secrets.
 
 This repository is public, so its bot runs, logs and `agent-out` artifacts are readable by anyone. The bot reads only the owner's and its own text, but whatever the model writes into a log or artifact here is public.
+
+**Cluster status.** Where a target repository has the variables `GRAFANA_PROM_URL` and `GRAFANA_PROM_USER` and the secret `GRAFANA_READ_TOKEN`, and its caller passes them on, a step before the model run writes `agent-out/cluster.md` with `.github/minion/scripts/cluster-status.sh`: node versions, running images, workloads that are not fully up, restarts of the last 24 hours, failed jobs and volumes over 80 %. The script sends six fixed queries to Grafana Cloud's metrics; nothing touches the cluster. Without the URL the step is skipped and an assessment says that the running systems were not inspected. A status that cannot be read, or that comes back empty, becomes the single line "Cluster status not available: <reason>", and the run goes on.
+
+The token belongs to an access policy with the scope `metrics:read` only. Here its label selectors admit only the metrics the script reads (`kube_*`, `kubelet_volume_stats_*`) in the namespaces and pods that come from this repository, plus `kube_node_info`, because `agent-out` is a public artifact. Both limits matter: the node exporter runs in `monitoring`, and its `mountpoint` label lists the volume paths of every pod on a node, private apps included. A new infrastructure namespace stays invisible until the policy names it. One step holds the token, but all of a job's secrets reach its runner, so count it as readable by the model: it sees everything the selectors admit, not only what the script asks for.
+
+Check what this repository's token can read before its first use and after every change to its selectors. The check lists every series name with its namespace and every label value of the last 14 days; the token goes to curl on stdin and is written nowhere:
+
+```bash
+read -rsp "Token: " t; echo; read -rp "Prometheus instance ID: " u
+url=https://prometheus-prod-65-prod-eu-west-2.grafana.net/api/prom start=$(date -d '14 days ago' +%s)
+get() { curl -sS --fail-with-body -K - -G "$url/api/v1/$1" "${@:2}" <<< "user = \"$u:$t\""; }
+{
+  echo "## series by name and namespace"
+  get query --data-urlencode 'query=count by (__name__, namespace) ({__name__=~".+"})' |
+    jq -r '.data.result[].metric | "\(.__name__) \(.namespace // "-")"' | sort
+  for l in $(get labels -d "start=$start" | jq -r '.data[]'); do
+    echo "## $l"
+    get "label/$l/values" -d "start=$start" | jq -r '.data[]'
+  done
+} > /tmp/minion-token-view.txt
+unset t
+```
+
+Expected: only `kube_*` and `kubelet_volume_stats_*` series in the namespaces the selectors name, plus `kube_node_info`, and no label value that names something from the applications submodule. Read the values as well as searching them: the root leak check's list holds app names only, while container names and volume paths of those apps leak just as well.
 
 A run can be watched on its run page. Its working files stay for seven days as the artifact `agent-out`.
 

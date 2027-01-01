@@ -1448,6 +1448,141 @@ n2_issue_pr_body_closes_an_open_fence_before_the_near_miss_note() {
   [[ $(body pr-create) == *$'Done\n```\n\n'"$near"* ]] || fail "$(body pr-create)"
 }
 
+clusterstatus="$here/cluster-status.sh"
+
+# Answers an instant query from $CS_DIR/<key>.json, keyed by a metric name in the query.
+mkdir "$tmp/cbin"
+cat > "$tmp/cbin/curl" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >> "$CS_DIR/argv"
+cat >> "$CS_DIR/stdin"
+[[ -z ${CS_EXIT:-} ]] || exit "$CS_EXIT"
+o='' q=''
+while (($#)); do
+  case $1 in
+    -o) o=$2; shift ;;
+    --data-urlencode) q=$2; shift ;;
+  esac
+  shift
+done
+f=$CS_DIR/empty.json
+for k in kube_node_info kube_pod_container_info kube_deployment_spec_replicas restarts_total \
+  kube_job_failed kubelet_volume_stats; do
+  if [[ $q == *"$k"* && -e $CS_DIR/$k.json ]]; then f=$CS_DIR/$k.json; break; fi
+done
+cp "${CS_BODY:-$f}" "$o"
+printf '%s' "${CS_CODE:-200}"
+STUB
+chmod +x "$tmp/cbin/curl"
+
+cs_answer() {
+  printf '{"status":"success","data":{"resultType":"vector","result":[%s]}}\n' "$2" > "$ws/cs/$1.json"
+}
+
+new_cs() {
+  ws=$tmp/$1
+  mkdir -p "$ws/cs"
+  cs_answer empty ''
+  cs_answer kube_node_info '{"metric":{"node":"node-1","os_image":"Talos (v1.15.0)","kubelet_version":"v1.36.5","kernel_version":"7.3.10-talos","container_runtime_version":"containerd://2.3.9"},"value":[1,"1"]}'
+  cs_answer kube_pod_container_info '{"metric":{"namespace":"traefik","container":"traefik","image_spec":"docker.io/traefik:v3.8.3"},"value":[1,"2"]}'
+}
+
+run_cs() {
+  rc=0
+  log=$(env PATH="$tmp/cbin:$PATH" CS_DIR="$ws/cs" GRAFANA_PROM_URL=https://prom.example.invalid/api/prom \
+    GRAFANA_PROM_USER=123 GRAFANA_READ_TOKEN=glc_secret "$@" "$clusterstatus" "$ws/cluster.md" 2>&1) || rc=$?
+  status=$(cat "$ws/cluster.md" 2> /dev/null || true)
+}
+
+cs1_healthy_cluster_lists_versions_and_images() {
+  new_cs cs1
+  run_cs
+  [[ $rc -eq 0 && -z $log ]] || fail "rc=$rc log=$log"
+  grep -qE '^Read from Grafana Cloud at [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}Z\.' <<< "$status" || fail "time: $status"
+  grep -qxF -- '- node-1: Talos (v1.15.0), kubelet v1.36.5, kernel 7.3.10-talos, containerd://2.3.9' <<< "$status" \
+    || fail "node: $status"
+  grep -qxF -- '- traefik/traefik: docker.io/traefik:v3.8.3' <<< "$status" || fail "image: $status"
+  [[ $(grep -cxF 'None.' <<< "$status") -eq 4 ]] || fail "problem sections: $status"
+}
+
+cs2_problems_are_listed_with_their_numbers() {
+  new_cs cs2
+  cs_answer kube_deployment_spec_replicas '{"metric":{"namespace":"traefik","kind":"deployment","name":"traefik"},"value":[1,"1"]}'
+  cs_answer restarts_total '{"metric":{"namespace":"mariadb","pod":"db-0","container":"mariadb","reason":"OOMKilled"},"value":[1,"2"]},{"metric":{"namespace":"demo","pod":"demo-1","container":"web"},"value":[1,"1"]}'
+  cs_answer kube_job_failed '{"metric":{"namespace":"k8up","job_name":"backup-1"},"value":[1,"1"]}'
+  cs_answer kubelet_volume_stats '{"metric":{"namespace":"mariadb","persistentvolumeclaim":"storage-db-0"},"value":[1,"0.8349"]}'
+  run_cs
+  [[ $rc -eq 0 && -z $log ]] || fail "rc=$rc log=$log"
+  grep -qxF -- '- deployment traefik/traefik: 1 not available' <<< "$status" || fail "workload: $status"
+  grep -qxF -- '- mariadb/db-0 (mariadb): 2, last reason OOMKilled' <<< "$status" || fail "restart: $status"
+  grep -qxF -- '- demo/demo-1 (web): 1' <<< "$status" || fail "restart without reason: $status"
+  grep -qxF -- '- k8up/backup-1' <<< "$status" || fail "job: $status"
+  grep -qxF -- '- mariadb/storage-db-0: 83 %' <<< "$status" || fail "volume: $status"
+  ! grep -qxF 'None.' <<< "$status" || fail "a problem section says None: $status"
+}
+
+cs3_no_data_is_not_a_healthy_cluster() {
+  new_cs cs3
+  rm "$ws/cs/kube_node_info.json" "$ws/cs/kube_pod_container_info.json"
+  run_cs
+  [[ $rc -eq 0 && -z $log ]] || fail "rc=$rc log=$log"
+  [[ $status == 'Cluster status not available: Grafana Cloud returned no data.' ]] || fail "$status"
+}
+
+cs4_http_error_is_named_without_the_answer() {
+  new_cs cs4
+  echo '{"status":"error","error":"invalid token glc_secret"}' > "$ws/cs/denied.json"
+  run_cs CS_CODE=401 CS_BODY="$ws/cs/denied.json"
+  [[ $rc -eq 0 && -z $log ]] || fail "rc=$rc log=$log"
+  [[ $status == 'Cluster status not available: Grafana Cloud answered HTTP 401.' ]] || fail "$status"
+}
+
+cs5_no_token_asks_nothing() {
+  new_cs cs5
+  run_cs GRAFANA_READ_TOKEN=
+  [[ $rc -eq 0 && -z $log ]] || fail "rc=$rc log=$log"
+  [[ $status == 'Cluster status not available: no token, URL or user is configured.' ]] || fail "$status"
+  [[ ! -e $ws/cs/argv ]] || fail "curl was called"
+}
+
+cs6_token_stays_off_the_command_line() {
+  new_cs cs6
+  run_cs
+  grep -qxF 'https://prom.example.invalid/api/prom/api/v1/query' "$ws/cs/argv" || fail "url: $(cat "$ws/cs/argv")"
+  ! grep -q glc_secret "$ws/cs/argv" || fail "token in argv"
+  grep -q '123:glc_secret' "$ws/cs/stdin" || fail "token not passed on stdin"
+}
+
+cs7_no_answer_is_not_available() {
+  new_cs cs7
+  run_cs CS_EXIT=28
+  [[ $rc -eq 0 && -z $log ]] || fail "rc=$rc log=$log"
+  [[ $status == 'Cluster status not available: Grafana Cloud did not answer.' ]] || fail "$status"
+}
+
+cs8_answer_that_is_no_query_result_is_not_available() {
+  new_cs cs8
+  echo '<html>gateway</html>' > "$ws/cs/junk.json"
+  run_cs CS_BODY="$ws/cs/junk.json"
+  [[ $rc -eq 0 && -z $log ]] || fail "rc=$rc log=$log"
+  [[ $status == 'Cluster status not available: Grafana Cloud sent no query result.' ]] || fail "$status"
+}
+
+cw1_status_step_precedes_the_model_and_alone_holds_the_token() {
+  local f a b
+  for f in "$here/../../workflows/minion-assess.yaml" "$here/../../workflows/minion-issue.yaml"; do
+    a=$(grep -n 'cluster-status.sh' "$f" | head -1 | cut -d: -f1 || true)
+    b=$(grep -n 'opencode run' "$f" | head -1 | cut -d: -f1 || true)
+    [[ -n $a && -n $b && $a -lt $b ]] || fail "$f: status at '$a', model at '$b'"
+    [[ $(grep -c 'secrets\.grafana_read_token' "$f") -eq 1 ]] || fail "$f: token in more than one place"
+  done
+}
+
+cw2_prompts_name_the_status_file() {
+  grep -q 'agent-out/cluster.md' "$here/../prompts/assessor.md" || fail "assessor"
+  grep -q 'agent-out/cluster.md' "$here/../prompts/worker.md" || fail "worker"
+}
+
 tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   t5_sanitize_mentions t5b_sanitize_mention_evasions t6_sanitize_truncates t7_rename_into_workflows \
   t8_sanitize_missing_input t9_odd_path_names t10_deleted_workflow \
@@ -1478,7 +1613,12 @@ tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   hn1_normal_run_names_the_small_model_and_the_hint hn2_no_review_has_no_hint m1_agents_and_models \
   s1_big_and_small_assessments_keep_two_comments c1_group_is_keyed_by_size a1_assessment_footer_and_hint \
   a2_failed_assessment_has_no_hint a3_assessment_footer_follows_a_closed_fence c2_assessed_commit_comes_from_the_checkout x1_cancelled_run_says_so bl1_parts_are_separated_by_one_blank_line \
-  n1_near_miss_adds_one_line n2_issue_pr_body_closes_an_open_fence_before_the_near_miss_note)
+  n1_near_miss_adds_one_line n2_issue_pr_body_closes_an_open_fence_before_the_near_miss_note \
+  cs1_healthy_cluster_lists_versions_and_images cs2_problems_are_listed_with_their_numbers \
+  cs3_no_data_is_not_a_healthy_cluster cs4_http_error_is_named_without_the_answer cs5_no_token_asks_nothing \
+  cs6_token_stays_off_the_command_line cs7_no_answer_is_not_available \
+  cs8_answer_that_is_no_query_result_is_not_available \
+  cw1_status_step_precedes_the_model_and_alone_holds_the_token cw2_prompts_name_the_status_file)
 
 for t in "${@:-${tests[@]}}"; do
   ("$t")
