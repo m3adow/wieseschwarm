@@ -192,6 +192,8 @@ unset t
 
 Expected: only `kube_*` and `kubelet_volume_stats_*` series in the namespaces the selectors name, plus `kube_node_info`, and no label value that names something from the applications submodule. Read the values as well as searching them: the root leak check's list holds app names only, while container names and volume paths of those apps leak just as well.
 
+**Parent docs.** A caller that passes `parent_docs: true` gets this repository's `CLAUDE.md` files and `kubernetes/02_applications/demo/` in the folder `.parent-docs/` of its checkout, from the same ref as the scripts, for the issue workflow's worker, reviewer and fixer. The applications repository's caller does, because its `CLAUDE.md` defers to `kubernetes/CLAUDE.md` here. The folder sits inside the checkout because OpenCode denies reads outside it, and `.git/info/exclude` keeps it out of the change. Assessments do without it.
+
 A run can be watched on its run page. Its working files stay for seven days as the artifact `agent-out`.
 
 To stop a run, use "Cancel workflow" on the run page or `gh run cancel <id> -R <repo>`. A cancelled issue run comments "The run was cancelled; nothing was published.", a cancelled `/minion review` comments "The review was cancelled.", and a cancelled assessment posts nothing. Issue runs queue one after another per issue or PR, while a newer assessment replaces an older one of the same size.

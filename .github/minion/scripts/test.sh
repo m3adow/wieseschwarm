@@ -1583,6 +1583,40 @@ cw2_prompts_name_the_status_file() {
   grep -q 'agent-out/cluster.md' "$here/../prompts/worker.md" || fail "worker"
 }
 
+pd1_parent_docs_are_optional_and_excluded() {
+  local f="$here/../../workflows/minion-issue.yaml" step
+  grep -A2 -E '^      parent_docs:$' "$f" | grep -qE '^        default: false$' || fail "no input defaulting to false"
+  # The workflow step whose checkout path is repo/.parent-docs.
+  step=$(awk '/^      - /{if(hit)exit; b=""} {b=b $0 "\n"} /path: repo\/\.parent-docs$/{hit=1} END{if(hit)printf "%s", b}' "$f")
+  [[ -n $step ]] || fail "no checkout into repo/.parent-docs"
+  [[ $step == *'if: inputs.parent_docs'* ]] || fail "checkout not optional"
+  [[ $step == *'persist-credentials: false'* && $step == *'sparse-checkout-cone-mode: false'* ]] || fail "$step"
+  grep -qF 'echo ".parent-docs/" >> .git/info/exclude' "$f" || fail "not excluded from the change"
+}
+
+pd2_prompts_name_the_parent_docs() {
+  local p
+  for p in worker reviewer fixer; do
+    grep -q '\.parent-docs/' "$here/../prompts/$p.md" || fail "$p.md"
+  done
+}
+
+pd3_excluded_parent_docs_stay_out_of_the_tree_and_survive_a_restore() {
+  new_hook_repo pd3
+  git init -q "$ws/repo/.parent-docs"
+  echo rules > "$ws/repo/.parent-docs/CLAUDE.md"
+  git -C "$ws/repo/.parent-docs" add CLAUDE.md
+  git -C "$ws/repo/.parent-docs" commit -qm docs
+  echo ".parent-docs/" >> "$ws/repo/.git/info/exclude"
+  run_hooks 0
+  local tree
+  tree=$(sed -n 's/^tree=//p' "$ws/stdout")
+  [[ -n $tree ]] || fail "no tree: $(<"$ws/stdout")"
+  ! git -C "$ws/repo" ls-tree -r --name-only "$tree" | grep -q parent-docs || fail "parent docs in the change"
+  (cd "$ws/repo" && "$restore" "$tree")
+  [[ -f $ws/repo/.parent-docs/CLAUDE.md ]] || fail "removed by the restore"
+}
+
 tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   t5_sanitize_mentions t5b_sanitize_mention_evasions t6_sanitize_truncates t7_rename_into_workflows \
   t8_sanitize_missing_input t9_odd_path_names t10_deleted_workflow \
@@ -1618,7 +1652,9 @@ tests=(t1_plain_file t2_new_workflow t3_sensitive_paths t4_empty_patch \
   cs3_no_data_is_not_a_healthy_cluster cs4_http_error_is_named_without_the_answer cs5_no_token_asks_nothing \
   cs6_token_stays_off_the_command_line cs7_no_answer_is_not_available \
   cs8_answer_that_is_no_query_result_is_not_available \
-  cw1_status_step_precedes_the_model_and_alone_holds_the_token cw2_prompts_name_the_status_file)
+  cw1_status_step_precedes_the_model_and_alone_holds_the_token cw2_prompts_name_the_status_file \
+  pd1_parent_docs_are_optional_and_excluded pd2_prompts_name_the_parent_docs \
+  pd3_excluded_parent_docs_stay_out_of_the_tree_and_survive_a_restore)
 
 for t in "${@:-${tests[@]}}"; do
   ("$t")
