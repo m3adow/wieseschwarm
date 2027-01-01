@@ -68,8 +68,10 @@ clusterMetrics:
         - "kube_job_status_active"
         - "kube_job_status_completion_time"
         - "kube_job_status_start_time"
+        - "kube_node_info"
         - "kube_node_status_condition"
         - "kube_persistentvolume_status_phase"
+        - "kube_pod_container_info"
         - "kube_pod_container_resource_limits"
         - "kube_pod_container_resource_requests"
         - "kube_pod_container_status_last_terminated_reason"
@@ -79,6 +81,20 @@ clusterMetrics:
         - "kube_statefulset_replicas"
         - "kube_statefulset_status_replicas_ready"
         - "kube_statefulset_status_replicas_updated"
+    # For kube_node_info and kube_pod_container_info (CLAUDE.md, "Keep-lists"): node addresses
+    # stay in the cluster, and the ids would start a new series at every restart. uid goes only
+    # from kube_pod_container_info: dropped everywhere, every pod series would change identity.
+    extraMetricProcessingRules: |
+      rule {
+        regex  = "internal_ip|pod_cidr|system_uuid|provider_id|container_id|image_id"
+        action = "labeldrop"
+      }
+      rule {
+        source_labels = ["__name__"]
+        regex         = "kube_pod_container_info"
+        target_label  = "uid"
+        replacement   = ""
+      }
   kubelet:
     metricsTuning:
       useDefaultAllowList: false
