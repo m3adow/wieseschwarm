@@ -375,6 +375,22 @@ person does after `MariaDBSlowQueries`, to see what a Galera member waited for
 them for every other container, which would be about 300 series. The first of its three rules
 names the containers that keep them; widen its regex to watch another one.
 
+**The third exception is the LL-minion's cluster status** (user, 2026-12-17): `kube_node_info` and
+`kube_pod_container_info` (kube-state-metrics) say which Talos, Kubernetes and image versions run.
+No rule reads them; they are kept so the bot can read the running versions from Grafana Cloud when
+it assesses an update (root `CLAUDE.md`, "m3adows LL-minion"). About 185 series.
+`kube-state-metrics.extraMetricProcessingRules` in `files/values.yaml` removes labels from them:
+
+- `internal_ip`, `pod_cidr`, `system_uuid` and `provider_id`, because node addresses and hardware
+  ids stay in the cluster.
+- `container_id` and `image_id`, which would start a new series at every container restart. No
+  other kept metric carries these six labels, so one `labeldrop` covers them.
+- `uid`, from `kube_pod_container_info` only. The other pod metrics keep theirs: a `labeldrop`
+  would give every existing pod series a new identity at once.
+
+Check after a chart update: `count(kube_node_info{internal_ip!=""})` and
+`count(kube_pod_container_info{uid!=""})` return nothing.
+
 **A rule that reads a metric from one of these sources adds it to that source's
 `includeMetrics` in the same change.** That holds for rules in `cluster-rules/` and for an
 application's `PrometheusRule` in the applications submodule alike. A rule on a metric that is
