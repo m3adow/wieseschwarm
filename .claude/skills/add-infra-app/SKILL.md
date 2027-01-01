@@ -16,7 +16,7 @@ Ask the user (if not already provided via $ARGUMENTS):
    - **Config only**: Single Application pointing to a `kustomization.yaml` with plain manifests. Use when no Helm chart is involved.
 3. **Helm chart details** (if using Helm): repo URL, chart name, version constraint (e.g., `1.x`)
 4. **Namespace** — what namespace should the component live in?
-5. **Wave** — what sync wave? Refer to `kubernetes/CLAUDE.md` wave table. If this component's CRDs or operator must exist before something else, use wave 1; its config at wave 2. If it depends on cert-manager or MetalLB, use wave 2+.
+5. **Wave** — what sync wave? Refer to `kubernetes/CLAUDE.md` wave table. Infrastructure uses negative waves. Use wave -3 only for operators whose CRDs are consumed by wave -2/-1 resources, with the component's config at wave -2. Simple operators that install no CRDs, or whose CRDs nothing else depends on, belong at wave -2, not wave -3. If it depends on cert-manager or MetalLB, use wave -2 or later.
 6. **Secrets needed?** — does this component require any sensitive config (API keys, tokens)? If yes, a `SopsSecret` will be needed.
 
 ## Step 2: Create the directory structure
